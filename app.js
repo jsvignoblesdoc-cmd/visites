@@ -16,8 +16,14 @@ var AVIS = {tourne: 'tourne bien', surveiller: 'à surveiller', progres: 'en pro
 var TYPES = {note: 'Note', appel: 'Appel', visite: 'Visite', relance: 'Relance'};
 var SIGNES = {'🔴': 'Rouge', '🟡': 'Blanc', '🌸': 'Rosé', '🔵': 'Pétillant', '⚪': ''};
 var MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+var MOISL = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+var JOURS = ['', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+// Jours avant l'anniversaire d'une promotion à partir desquels elle est annoncée
+var AVANCE = 14;
 
-var S = {paq: null, ops: [], tour: [], cle: null, etag: '', vue: 'tournee', cid: null, onglet: 'voir', q: '', qt: '', coul: '', rep: '',
+// j : jour de visite montré (0 = aujourd'hui) ; cmd : commandes en cours de saisie, par client ; mails : dernière adresse d'envoi
+var S = {paq: null, ops: [], tour: [], cle: null, etag: '', vue: 'jour', j: 0, cid: null, onglet: 'essentiel', q: '', qt: '', coul: '', rep: '',
+  ray: '', f: '', pli: '', tout: false, prio: false, sansjour: false, ranger: false, cmd: {}, mails: '', pannes: [], hui: '',
   visite: null, reseau: '', dernier: '', ecart: 0, depuis: 0, mesure: false, garde: false, feuille: null, brouillon: {}};
 var parId = {}, memo = {};
 
@@ -29,6 +35,8 @@ function e(t) {
 function cle(r) { return String(r || '').trim().toUpperCase().replace(/^0+(?=.)/, ''); }
 function sans(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
 function trouve(q, t) { t = sans(t); return sans(q).split(/\s+/).every(function (m) { return t.indexOf(m) >= 0; }); }
+// « 2026-12-28 10:02:00 » en date : les vieux Safari lisent parfois ce texte en heure universelle
+function date(s) { return new Date(+s.slice(0, 4), s.slice(5, 7) - 1, +s.slice(8, 10), +s.slice(11, 13), +s.slice(14, 16), +s.slice(17, 19)); }
 function hm(s) { return s.slice(11, 16).replace(':', '\u00a0h\u00a0'); }
 function deux(n) { return (n < 10 ? '0' : '') + n; }
 // L'heure juste : celle de l'iPad, corrigée de son écart avec Internet, et jamais avant le dernier échange (batterie vidée)
@@ -102,7 +110,7 @@ function garderOps() {
   });
 }
 function garderReste() {
-  return garder('reste', {tour: S.tour, visite: S.visite, rep: S.rep, dernier: S.dernier, ecart: S.ecart, depuis: S.depuis, brouillon: S.brouillon}).catch(function () {});
+  return garder('reste', {tour: S.tour, visite: S.visite, rep: S.rep, dernier: S.dernier, ecart: S.ecart, depuis: S.depuis, brouillon: S.brouillon, cmd: S.cmd, mails: S.mails}).catch(function () {});
 }
 
 // ── Chiffrement : rien ne sort de l'iPad en clair ──
@@ -183,7 +191,7 @@ function regler(juste) {
   S.depuis = juste;
   S.mesure = true;
   if (Math.abs(saut) < 60000) { return; }
-  S.ops.forEach(function (o) { if (!o.parti && !o.refus) { o.u = Math.min(o.u + saut, S.depuis); o.t = heure(new Date(o.u)); } });
+  S.ops.forEach(function (o) { if (!o.parti && !o.refus) { o.u = Math.min(o.u + saut, S.depuis); o.t = heure(new Date(o.u)); if (o.debut) { o.debut = heure(new Date(date(o.debut).getTime() + saut)); } } });
   if (S.visite) { S.visite.u = Math.min(S.visite.u + saut, S.depuis); S.visite.t = heure(new Date(S.visite.u)); }
   garderOps();
 }
@@ -246,6 +254,9 @@ function poser(p) {
   S.ops = S.ops.filter(function (o) { return p.recues[o.id] !== 'ok'; });
   S.ops.forEach(function (o) { if (p.recues[o.id]) { o.refus = p.recues[o.id]; } });
   memo = {};
+  // Les bons que l'app Ventes n'a pas pu envoyer ces derniers jours : à dire, sinon personne ne le saurait
+  S.pannes = [];
+  p.clients.forEach(function (c) { (c.bons || []).forEach(function (b) { if (/^(echec|doute)$/.test(b.etat) && joursDepuis(b.le) < 8) { S.pannes.push([c, b]); } }); });
 }
 function bientot() { clearTimeout(minuteur); minuteur = setTimeout(synchroniser, 9000); }
 
@@ -253,8 +264,8 @@ function bientot() { clearTimeout(minuteur); minuteur = setTimeout(synchroniser,
 function saisir(cid, k, champs) {
   var o = {id: numero(), t: heure(), u: instant(), n: S.ops.reduce(function (m, a) { return Math.max(m, a.n + 1); }, Date.now()), c: cid, code: parId[cid].code, k: k};
   Object.keys(champs || {}).forEach(function (x) { o[x] = champs[x]; });
-  if (k === 'etat') {       // plusieurs touchers sur la même cuvée : seul le dernier compte
-    S.ops = S.ops.filter(function (a) { return a.parti || a.refus || a.k !== 'etat' || a.c !== cid || cle(a.ref) !== cle(o.ref); });
+  if (k === 'etat' || k === 'jours') {       // plusieurs touchers sur la même chose : seul le dernier compte
+    S.ops = S.ops.filter(function (a) { return a.parti || a.refus || a.k !== k || a.c !== cid || cle(a.ref) !== cle(o.ref); });
   }
   S.ops.push(o);
   suivre(o);
@@ -264,9 +275,9 @@ function saisir(cid, k, champs) {
 }
 // Le journal de la visite en cours, pour son compte rendu : il reste entier même quand l'app Ventes a déjà repris les saisies
 function suivre(o) {
-  if (!S.visite || S.visite.c !== o.c || o.k === 'note' || o.k === 'relance') { return; }
+  if (!S.visite || S.visite.c !== o.c || /^(note|relance|visite|jours|place)$/.test(o.k)) { return; }
   S.visite.faits = S.visite.faits.filter(function (a) { return o.k !== 'etat' || a.k !== 'etat' || cle(a.ref) !== cle(o.ref); });
-  S.visite.faits.push({id: o.id, k: o.k, ref: o.ref, etat: o.etat, par: o.par, name: o.name, role: o.role});
+  S.visite.faits.push({id: o.id, k: o.k, ref: o.ref, etat: o.etat, par: o.par, name: o.name, role: o.role, num: o.k === 'commande' ? numBon(o) : '', apres: o.apres});
   garderReste();
 }
 function annuler(id) {
@@ -274,7 +285,8 @@ function annuler(id) {
   if (!o || o.parti || enCours) { toast('Déjà envoyé : corrigez la saisie à la main.'); return; }
   S.ops = S.ops.filter(function (x) { return x.id !== id; });
   if (S.visite) { S.visite.faits = S.visite.faits.filter(function (a) { return a.id !== id; }); }
-  if (o.avant) { S.ops.push(o.avant); suivre(o.avant); }
+  if (o.prec) { S.ops.push(o.prec); suivre(o.prec); }
+  if (o.k === 'commande') { remettre(o); S.onglet = 'commande'; }
   garderOps();
   garderReste();
   rendre();
@@ -284,7 +296,7 @@ function annuler(id) {
 function fiche(cid) {
   if (memo[cid]) { return memo[cid]; }
   var c = parId[cid];
-  var f = {c: c, contacts: c.contacts.slice(), notes: c.notes.slice(), rayon: c.rayon.map(function (x) {
+  var f = {c: c, contacts: c.contacts.slice(), notes: c.notes.slice(), jours: (c.jours || []).slice(), bons: (c.bons || []).slice(), rayon: c.rayon.map(function (x) {
     return {ref: x[0], ray: x[1], etat: x[2], par: x[3], note: x[4], auto: !!x[5]};
   })};
   function ou(ref) { for (var i = 0; i < f.rayon.length; i++) { if (cle(f.rayon[i].ref) === cle(ref)) { return i; } } return -1; }
@@ -299,7 +311,17 @@ function fiche(cid) {
       var x = neuve(o.par), la = ou(o.par);
       if (la >= 0) { f.rayon.splice(i, 1); } else { f.rayon.splice(i, 1, x); }
     } else if (o.k === 'note') { f.notes.unshift({id: null, le: o.t.slice(0, 10), type: o.type, txt: o.txt, suivi: o.suivi || '', fait: 0, par: 'iPad', op: o}); }
-    else if (o.k === 'relance') {
+    else if (o.k === 'visite') { f.notes.unshift({id: null, le: o.debut.slice(0, 10), type: 'visite', txt: o.txt || 'Visite faite.', suivi: o.suivi || '', fait: 0, par: 'iPad', de: o.debut, a: o.debut.slice(0, 10) === o.t.slice(0, 10) ? o.t : '', op: o}); }
+    else if (o.k === 'jours') { f.jours = o.jours.slice(); }
+    else if (o.k === 'commande') {
+      f.bons.unshift({id: o.id, num: numBon(o), le: o.t, avant: o.avant, apres: o.apres, etat: 'local', lignes: o.lignes, pieds: o.pieds, mails: o.mails, rem: o.rem, rep: o.rep,
+        dit: o.parti ? 'Transmis, l\'app Ventes va l\'envoyer à ' + o.mails.join(', ') : 'Partira dès qu\'il y aura du réseau, à ' + o.mails.join(', ')});
+    } else if (o.k === 'place' && i >= 0) {
+      var y = f.rayon.splice(i, 1)[0], d = o.devant ? ou(o.devant) : -1;
+      if (d < 0 && o.derriere) { d = ou(o.derriere) + 1 || -1; }
+      if (d < 0) { d = f.rayon.length; }
+      f.rayon.splice(d, 0, y);
+    } else if (o.k === 'relance') {
       f.notes = f.notes.map(function (n) { return n.id === o.note ? Object.assign({}, n, {fait: 1}) : n; });
     } else if (o.k === 'contact') {
       var ct = {id: o.contact || null, role: o.role, name: o.name, phone: o.phone, email: o.email, notes: o.notes};
@@ -345,10 +367,91 @@ function compare(c, ref, autre) {
   return euros(a, 2) + ' HT' + (!b ? '' : Math.abs(d) < 0.005 ? ' (même prix)' : ' (' + (d > 0 ? '+' : '') + euros(d, 2) + ')') + (prix(c, ref) ? '' : ', pas dans son tarif');
 }
 
-// ── Qui aller voir : les relances d'abord, puis ce qui baisse et ceux qu'on n'a pas vus depuis longtemps ──
+// ── Commande : brouillon par client, calcul, texte ──
+// Tout est en centimes. La même règle que core/commandes.py (calcul), qui refait ces totaux avant d'envoyer le bon : ne pas changer l'un sans l'autre
+function colis(ref) { var v = cuvee(ref); return (v[10] || (v[1] === 'cubi' ? 'cubi' : 'btl')) === 'btl' ? 6 : 1; }
+function estBib(ref) { var v = cuvee(ref); return (v[10] || v[1]) === 'cubi'; }
+function gratuites(q, n, offre) {
+  if (!offre) { return 0; }
+  var x = offre[0], y = offre[1];
+  if (n === 1 || n % (x + y) === 0) { return Math.floor(q / (x + y)) * y; }
+  return Math.floor(Math.floor(q / n) / (x + y)) * y * n;
+}
+function calculer(b) {
+  var t = {lignes: [], pieds: [], avant: 0, net: 0, apres: 0};
+  b.lignes.forEach(function (l) {
+    var g = gratuites(l.q, l.colis, l.offre), x = {grat: g, brut: l.q * l.pu, net: Math.floor(((l.q - g) * l.pu * (1000 - l.pct) + 500) / 1000)};
+    t.lignes.push(x);
+    t.avant += x.brut;
+    t.net += x.net;
+  });
+  t.apres = t.net;
+  b.pieds.forEach(function (p) {
+    var m = Math.floor((p.i.reduce(function (s, i) { return s + t.lignes[i].net; }, 0) * p.pct + 5000) / 10000);
+    t.pieds.push(m);
+    t.apres -= m;
+  });
+  return t;
+}
+function brouillonDe(cid) { return S.cmd[cid] || {l: [], pied: false, rem: ''}; }
+function lignesDe(cid) { return brouillonDe(cid).l.filter(function (l) { return l.q > 0; }); }
+function ligneDe(cid, ref, creer) {
+  var d = brouillonDe(cid), l = d.l.filter(function (x) { return cle(x.ref) === cle(ref); })[0], p;
+  if (!l && creer) {
+    p = prix(parId[cid], ref);
+    l = {ref: ref, q: 0, pu: p && p.an ? Math.round(p.an * 100) : 0, pct: 0, offre: null};
+    d.l.push(l);
+    S.cmd[cid] = d;
+  }
+  return l;
+}
+function garderCmd(cid) {
+  var d = S.cmd[cid];
+  if (d) { d.l = d.l.filter(function (l) { return l.q > 0; }); if (!d.l.length && !d.rem) { delete S.cmd[cid]; } }
+  garderReste();
+}
+function remettre(o) {
+  S.cmd[o.c] = {l: o.lignes.map(function (x) { return {ref: x.ref, q: x.q, pu: x.pu, pct: x.pct, offre: x.offre}; }), pied: o.pieds.length > 0, rem: o.rem || ''};
+}
+// Le pied de facture de l'accord de l'année, sur les cuvées qu'il concerne : proposé, jamais appliqué tout seul
+function piedsDe(c, lignes) {
+  var an = +jour().slice(0, 4), out = [];
+  c.accords.filter(function (a) { return a.an === an; }).forEach(function (a) {
+    (a.pied || []).forEach(function (p) {
+      var la = p[0] === 'Global' ? null : (S.paq.portees || {})[p[0]] || [], i = [];
+      lignes.forEach(function (l, k) { if (!la || la.indexOf(cle(l.ref)) >= 0) { i.push(k); } });
+      if (i.length) { out.push({dit: 'Pied de facture' + (la ? ' ' + p[0] : ''), pct: p[1], i: i}); }
+    });
+  });
+  return out;
+}
+// Le bon tel qu'il partira : les cuvées dans l'ordre du rayon, puis les autres
+function bonDe(cid) {
+  var f = fiche(cid), d = brouillonDe(cid), ordre = {}, l;
+  f.rayon.forEach(function (x, i) { ordre[cle(x.ref)] = i; });
+  l = lignesDe(cid).map(function (x, i) { return [ordre[cle(x.ref)] === undefined ? 1000 + i : ordre[cle(x.ref)], x]; }).sort(function (a, b) { return a[0] - b[0]; }).map(function (z) {
+    var x = z[1], v = cuvee(x.ref);
+    return {ref: x.ref, nom: v[0], coul: v[2], q: x.q, colis: colis(x.ref), bib: estBib(x.ref), pu: x.pu, pct: x.pct, offre: x.offre};
+  });
+  return {lignes: l, pieds: d.pied ? piedsDe(f.c, l) : [], rem: d.rem || '', rep: S.rep || f.c.rep || ''};
+}
+function numBon(o) { return 'BC-' + o.t.slice(2, 4) + o.t.slice(5, 7) + o.t.slice(8, 10) + '-' + o.id.slice(0, 4).toUpperCase(); }
+function montant(c) { return euros(c / 100, 2); }
+function pourcent(v) { return nombre(v, v % 1 ? (v * 10 % 1 ? 2 : 1) : 0) + '\u00a0%'; }
+function remiseDite(l) { return [l.offre ? l.offre[0] + '+' + l.offre[1] : '', l.pct ? '−' + pourcent(l.pct / 10) : ''].filter(Boolean).join(' et '); }
+function qteDite(l, g) {
+  var q = l.q, n = l.colis, t = n === 1 ? (l.bib ? q + ' BIB' : pl(q, 'unité', 'unités')) : q % n ? pl(q, 'bouteille', 'bouteilles') : pl(q / n, 'carton', 'cartons') + ' (' + q + ' bt)';
+  return t + (g ? ', dont ' + pl(g, 'gratuite', 'gratuites') : '');
+}
+function lu(t) { var x = parseFloat(String(t).replace(/\s/g, '').replace(',', '.')); return isNaN(x) ? -1 : x; }
+
+// ── Qui aller voir ──
 function derniereVisite(f) {
   return f.notes.filter(function (n) { return n.type === 'visite'; }).map(function (n) { return n.le; }).sort().pop() || '';
 }
+function vu(c) { return derniereVisite(fiche(c.id)) === jour(); }
+// « Vu » ne se dit pas dans la liste d'un autre jour : il y reste à voir
+function vuIci(c) { return vu(c) && !(S.vue === 'jour' && !S.q && jourVu() !== hui()); }
 function priorite(c) {
   var f = fiche(c.id), r = [], n = 0, j, v = derniereVisite(f), ecart = c.ca - c.ca_p;
   f.notes.forEach(function (x) {
@@ -368,24 +471,61 @@ function priorite(c) {
 function mesClients() { return S.paq.clients.filter(function (c) { return c.nom.trim().toUpperCase() !== 'DIVERS' && (!S.rep || c.rep === S.rep); }); }
 // La ville, sauf si le nom du client la dit déjà
 function ville(c) { return c.ville && sans(c.nom).indexOf(sans(c.ville).replace(/^saint /, 'st ')) < 0 && sans(c.nom).indexOf(sans(c.ville)) < 0 ? c.ville : ''; }
+// Le jour montré : celui qu'on a touché, sinon aujourd'hui (le dimanche, on prépare lundi)
+function hui() { return new Date(instant()).getDay() || 1; }
+function jourVu() { return S.j || hui(); }
+function dateDe(j) {
+  var d = new Date(instant());
+  d.setDate(d.getDate() + (j - d.getDay() + 7) % 7);
+  return JOURS[j].charAt(0).toUpperCase() + JOURS[j].slice(1) + ' ' + (d.getDate() === 1 ? '1er' : d.getDate()) + ' ' + MOISL[d.getMonth()];
+}
+function enMots(l) { return l.map(function (j) { return JOURS[j]; }).join(', ').replace(/, ([^,]+)$/, ' et $1'); }
+// Ajouté à la main à la liste du jour ; il en sort tout seul le lendemain de sa visite
+function ajoute(cid) {
+  return S.tour.some(function (x) { var v = derniereVisite(fiche(cid)); return x.id === cid && x.le && !(v >= x.le && v < jour()); });
+}
+function duJour(j) {
+  var la = {}, l = mesClients().filter(function (c) { return fiche(c.id).jours.indexOf(j) >= 0; });
+  l.sort(function (a, b) { return a.ville.localeCompare(b.ville, 'fr') || a.nom.localeCompare(b.nom, 'fr'); });
+  l.forEach(function (c) { la[c.id] = 1; });
+  return {l: l, plus: j !== hui() ? [] : S.paq.clients.filter(function (c) { return !la[c.id] && (ajoute(c.id) || ((!S.rep || c.rep === S.rep) && vu(c))); })};
+}
+// Ses promotions de l'an dernier dont l'anniversaire tombe dans les deux semaines, ou est en cours
+function anticiper(c) { return (c.promos || []).filter(function (p) { return p.an2 >= jour() && p.an1 <= dans(AVANCE); }); }
+function promoHtml(p) {
+  var j = -joursDepuis(p.an1), quand = p.du === p.au ? 'le ' + dmy(p.du) : 'du ' + dmy(p.du).slice(0, 5) + ' au ' + dmy(p.au);
+  var gros = / cartons$/.test(p.dit);
+  return '<div class="pt-l"><div><b>' + (S.paq.cuvees[p.ref] ? nom(p.ref) : e(p.nom)) + '</b><p>' + e(gros ? p.dit + ' ' + p.prix : /^en /.test(p.prix) ? p.prix : p.dit + ', ' + p.prix) +
+    '<br>' + e((gros ? '' : pl(p.bt, 'bouteille', 'bouteilles') + ' ') + quand) + '</p></div><em class="att">' + (j <= 0 ? 'en ce moment' : j === 1 ? 'demain' : 'dans ' + j + ' jours') + '</em></div>';
+}
+function promosDites(n) { return pl(n, 'promo', 'promos') + ' de l\'an dernier à anticiper'; }
+function promosDuJour() {
+  var d = duJour(jourVu());
+  return d.l.concat(d.plus).map(function (c) { return [c, anticiper(c)]; }).filter(function (x) { return x[1].length; });
+}
+function promosHtml() {
+  return promosDuJour().map(function (x) {
+    return '<div class="pour"><h3>' + e(x[0].nom) + '</h3><button class="bt fin" data-a="client" data-v="' + x[0].id + '">Ouvrir</button></div>' + x[1].map(promoHtml).join('');
+  }).join('');
+}
 
 // ── Écrans ──
 function evolution(c) {
   if (c.ca_p <= 0) { return c.ca > 0 ? '<span class="pos">nouveau</span>' : '—'; }
-  var p = (c.ca / c.ca_p - 1) * 100;
+  var p = Math.round((c.ca / c.ca_p - 1) * 100) || 0;
   return '<span class="' + (p >= 10 ? 'pos' : p <= -10 ? 'neg' : '') + '">' + (p > 0 ? '+' : '') + nombre(p) + '\u00a0%</span>';
 }
-function ligne(c, detail, rang, fait) {
+function ligne(c, detail) {
+  var fait = vuIci(c), p = anticiper(c).length;
   return '<button class="cl' + (c.id === S.cid ? ' on' : '') + (fait ? ' fait' : '') + '"' + (c.id === S.cid ? ' aria-current="true"' : '') + ' data-a="client" data-v="' + c.id + '">' +
-    (rang ? '<i class="rang" style="font-style:normal">' + (fait ? '<span aria-label="vu">✓</span>' : rang) + '</i>' : '') +
-    '<span><b>' + e(c.nom) + '</b><small>' + (detail || '\u00a0') + '</small></span><em>' + evolution(c) + '</em></button>';
+    '<span><b>' + e(c.nom) + '</b><small>' + (e(detail) || '\u00a0') + '</small>' + (p && !fait ? '<small class="att">' + pl(p, 'promo', 'promos') + ' à anticiper</small>' : '') + '</span><em>' + (fait ? '<span class="pos">Vu</span>' : evolution(c)) + '</em></button>';
 }
 function volet() {
-  var h = '<div class="tete"><div class="onglets" role="tablist" aria-label="Clients à montrer">' + [['tournee', 'Tournée'], ['clients', 'Clients']].map(function (x) {
-    return onglet('vue', x[0], x[1], S.vue === x[0], 'liste');
-  }).join('') + '</div>';
-  if (S.vue === 'clients') { h += '<input id="q" type="search" aria-label="Chercher un client" placeholder="Client, ville ou code" autocomplete="off" autocorrect="off" value="' + e(S.q) + '">'; }
-  return h + '</div><div class="defile" id="liste" role="tabpanel" aria-labelledby="o-' + S.vue + '">' + listeHtml() + '</div><button class="etat" data-a="envois" id="etat"></button>';
+  return '<div class="tete"><button class="rep" data-a="reps"><small>Clients de</small><b>' + e(S.rep || 'Toute l\'équipe') + '</b><i aria-hidden="true">▾</i></button>' +
+    '<input id="q" type="search" aria-label="Chercher un client" placeholder="Chercher un client" autocomplete="off" autocorrect="off" value="' + e(S.q) + '">' +
+    '<div class="onglets" role="tablist" aria-label="Clients à montrer">' + [['jour', 'Par jour'], ['tous', 'Tous']].map(function (x) {
+      return onglet('vue', x[0], x[1], S.vue === x[0], 'liste');
+    }).join('') + '</div></div><div class="defile" id="liste" role="tabpanel" aria-labelledby="o-' + S.vue + '">' + listeHtml() + '</div><button class="etat" data-a="envois" id="etat"></button>';
 }
 // Un onglet : touché, ou choisi avec les flèches d'un clavier
 function onglet(a, v, t, ici, zone) {
@@ -393,35 +533,48 @@ function onglet(a, v, t, ici, zone) {
 }
 function choix(a, v, t, ici) { return '<button data-a="' + a + '" data-v="' + e(v) + '" aria-pressed="' + !!ici + '" class="' + (ici ? 'on' : '') + '">' + e(t) + '</button>'; }
 function listeHtml() {
-  var filtre = '<button data-a="reps">' + e(S.rep || 'Toute l\'équipe') + ' ▾</button>', l, h = '';
-  if (S.vue === 'clients') {
-    l = S.paq.clients.filter(function (c) { return S.q ? trouve(S.q, c.nom + ' ' + c.ville + ' ' + c.code) : !S.rep || c.rep === S.rep; });
-    l.sort(function (a, b) { return a.nom.localeCompare(b.nom, 'fr'); });
-    return '<div class="sous">' + (S.q ? '' : filtre) + '<span role="status">' + pl(l.length, 'client', 'clients') + '</span></div>' + l.map(function (c) {
-      return ligne(c, e([c.sit, ville(c)].filter(Boolean).join(' · ')));
-    }).join('');
+  var l, h, j, d, n, p, x, parNom = function (a, b) { return a.nom.localeCompare(b.nom, 'fr'); };
+  function dit(c) { return [ville(c), fiche(c.id).jours.length ? enMots(fiche(c.id).jours) : 'aucun jour'].filter(Boolean).join(' · '); }
+  if (S.q) {                // la recherche porte sur tous les clients, quels que soient le jour et le représentant
+    l = S.paq.clients.filter(function (c) { return trouve(S.q, c.nom + ' ' + c.ville + ' ' + c.code); }).sort(parNom);
+    return '<div class="sous"><span role="status">' + pl(l.length, 'client trouvé', 'clients trouvés') + '</span></div>' + l.map(function (c) { return ligne(c, [dit(c), c.rep !== S.rep ? c.rep : ''].filter(Boolean).join(' · ')); }).join('');
   }
-  var tour = S.tour.filter(function (x) { return parId[x.id]; }), la = {};
-  tour.forEach(function (x) { la[x.id] = 1; });
-  h = '<div class="sous">' + (tour.length ? '<button data-a="vider">Vider</button>' : '') + '<h2>Aujourd\'hui</h2></div>';
-  h += tour.length ? tour.map(function (x, i) { return ligne(parId[x.id], e([priorite(parId[x.id]).dit, ville(parId[x.id])].filter(Boolean).join(' · ') || parId[x.id].sit), i + 1, x.fait); }).join('')
-    : '<p class="sous" style="padding-top:0">Ouvrez un client, puis touchez « Ajouter à la tournée ».</p>';
-  l = mesClients().filter(function (c) { return !la[c.id]; }).map(priorite).filter(function (x) { return x.n > 15; });
-  l.sort(function (a, b) { return b.n - a.n; });
-  return h + '<div class="sous" style="margin-top:10px">' + filtre + '<h2>À voir en priorité</h2></div>' + (l.length ? l.slice(0, 15).map(function (x) {
-    return ligne(x.c, e([x.dit, ville(x.c)].filter(Boolean).join(' · ')));
-  }).join('') : '<p class="sous" style="padding-top:0">Personne d\'urgent à voir.</p>');
+  if (S.vue === 'tous') {
+    l = mesClients().sort(parNom);
+    x = l.filter(function (c) { return !fiche(c.id).jours.length; });
+    return '<div class="puces serre">' + choix('sansjour', '', 'Tous · ' + l.length, !S.sansjour) + choix('sansjour', '1', 'Sans jour · ' + x.length, S.sansjour) + '</div>' +
+      (S.sansjour ? x : l).map(function (c) { return ligne(c, dit(c)); }).join('');
+  }
+  j = jourVu();
+  d = duJour(j);
+  n = d.l.concat(d.plus).filter(vuIci).length;
+  p = promosDuJour().length;
+  h = '<div class="semaine" role="group" aria-label="Jour de visite">' + [1, 2, 3, 4, 5, 6].map(function (k) {
+    return '<button data-a="jour" data-v="' + k + '" aria-pressed="' + (k === j) + '" aria-label="' + JOURS[k] + (k === hui() ? ', aujourd\'hui' : '') + '" class="' + (k === j ? 'on' : '') + (k === hui() ? ' hui' : '') + '">' + JOURS[k].slice(0, 3) + '</button>';
+  }).join('') + '</div><div class="sous"><h2>' + dateDe(j) + '</h2><small>' + pl(d.l.length + d.plus.length, 'client', 'clients') + (n ? ', ' + pl(n, 'vu', 'vus') : '') + '</small></div>';
+  if (p) { h += '<button class="alarme" data-a="promos"><b>' + pl(p, 'client a', 'clients ont') + ' des promos à anticiper</b><small>Faites l\'an dernier, dans moins de 2 semaines. Voir</small></button>'; }
+  h += d.l.map(function (c) { return ligne(c, [ville(c), priorite(c).dit].filter(Boolean).join(' · ') || c.sit); }).join('');
+  if (d.plus.length) { h += '<div class="sous"><h2>En plus aujourd\'hui</h2></div>' + d.plus.map(function (c) { return ligne(c, dit(c)); }).join(''); }
+  if (!d.l.length && !d.plus.length) {
+    h += '<p class="aide">Aucun client rangé au ' + JOURS[j] + (S.rep ? ' pour ' + e(S.rep) : '') + '. Ouvrez un client et touchez « Jour de visite », ou réglez-les tous d\'un coup dans l\'app Ventes : Gérer, Administration, iPad.</p>';
+  }
+  l = mesClients().filter(function (c) { return d.l.indexOf(c) < 0 && d.plus.indexOf(c) < 0; }).map(priorite).filter(function (y) { return y.n > 15; }).sort(function (a, b) { return b.n - a.n; }).slice(0, 15);
+  if (l.length) {
+    h += '<button class="plus" data-a="prio" aria-expanded="' + !!S.prio + '">' + (S.prio ? 'Masquer les autres clients à voir' : 'Autres clients à voir en priorité · ' + l.length) + '</button>' +
+      (S.prio ? l.map(function (y) { return ligne(y.c, [y.dit, ville(y.c)].filter(Boolean).join(' · ')); }).join('') : '');
+  }
+  return h;
 }
 function etatReseau() {
-  var b = $('#etat'), n = 0, a = 0, r = 0, t, c, h, j;
+  var b = $('#etat'), n = 0, a = 0, r = 0, m = S.pannes.length, t, c, h, j;
   if (!b) { return; }
   S.ops.forEach(function (o) { if (o.refus) { r++; } else if (o.parti) { a++; } else { n++; } });
   j = joursDepuis(S.paq.fait);
   t = {cours: 'Synchronisation…', portail: 'Pas d\'Internet : wifi à valider ?', refuse: 'Code refusé', relais: 'Boîte aux lettres en panne',
     format: 'App à mettre à jour', cle: 'Fiches illisibles'}[S.reseau] || (n ? pl(n, 'saisie à envoyer', 'saisies à envoyer') : a ? pl(a, 'saisie envoyée', 'saisies envoyées') + ', pas encore ' + (a < 2 ? 'reprise' : 'reprises') :
     S.reseau === 'ok' && !S.garde ? 'Pas encore prête sans réseau' : S.reseau === 'ok' && j < 2 ? 'Tout est à jour' : j > 1 ? 'Fiches du ' + dmy(S.paq.fait) : 'Hors ligne, tout est gardé');
-  c = r || /^(portail|refuse|relais|format|cle)$/.test(S.reseau) ? 'non' : n || a || j > 1 || !S.garde ? 'att' : S.reseau === 'ok' ? 'bon' : '';
-  h = '<i class="' + c + '"></i><span>' + t + (r ? ' · ' + pl(r, 'refusée', 'refusées') : '') + '</span>';
+  c = r || m || /^(portail|refuse|relais|format|cle)$/.test(S.reseau) ? 'non' : n || a || j > 1 || !S.garde ? 'att' : S.reseau === 'ok' ? 'bon' : '';
+  h = '<i class="' + c + '"></i><span>' + t + (r ? ' · ' + pl(r, 'refusée', 'refusées') : '') + (m ? ' · ' + pl(m, 'bon pas parti', 'bons pas partis') : '') + '</span>';
   if (b.innerHTML !== h) { b.innerHTML = h; }
   // Lu à voix haute seulement quand il y a quelque chose à faire
   h = c === 'non' ? b.textContent : '';
@@ -430,96 +583,155 @@ function etatReseau() {
 
 function ficheHtml() {
   if (!S.cid || !parId[S.cid]) {
-    return '<div class="vide"><h1>Choisissez un client</h1>Sa fiche s\'ouvre ici, même sans réseau.</div>';
+    var p = promosHtml();
+    return p ? '<div class="defile"><div class="corps"><div class="alerte"><h2>À anticiper, ' + dateDe(jourVu()).toLowerCase() + '</h2>' + p + '</div></div></div>' :
+      '<div class="vide"><h1>Choisissez un client</h1>Sa fiche s\'ouvre ici, même sans réseau.</div>';
   }
-  var f = fiche(S.cid), c = f.c, dans_ = S.tour.some(function (x) { return x.id === c.id; }), v = S.visite && S.visite.c === c.id;
+  var f = fiche(S.cid), c = f.c, v = S.visite && S.visite.c === c.id, n = lignesDe(c.id).length;
   var h = '<div class="ft"><button class="retour" data-a="retour" aria-label="Retour à la liste">‹</button><div><h1>' + e(c.nom) + '</h1><p>' +
-    e([c.ville, c.type, c.rep, c.sit].filter(Boolean).join(' · ')) + '</p></div>' +
-    '<button class="bt fin" data-a="tour">' + (dans_ ? 'Retirer de la tournée' : 'Ajouter à la tournée') + '</button>' +
+    e([ville(c), c.type, c.sit].filter(Boolean).join(' · ')) + '</p><button class="jv" data-a="jours">' + (f.jours.length ? 'Visite : ' + enMots(f.jours) : 'Jour de visite à choisir') + ' ▾</button></div>' +
     (v ? '' : '<button class="bt fort" data-a="debut">Démarrer la visite</button>') + '</div>';
-  h += '<div class="chiffres"><div><small>CA ' + e(court(S.paq.periode)) + '</small><b>' + euros(c.ca) + '</b></div>' +
-    '<div><small>' + (c.ca_p ? euros(c.ca_p) + ' en ' + (S.paq.an - 1) : 'Évolution') + '</small><b>' + evolution(c) + '</b></div>' +
-    '<div><small>Bouteilles</small><b>' + nombre(c.bt) + '</b></div>' +
-    '<div><small>' + (c.cours !== null ? 'Mois en cours' : 'Dernière commande') + '</small><b>' + (c.cours !== null ? euros(c.cours) : moisDit(c.der)) + '</b></div></div>';
-  h += '<div class="menu" role="tablist" aria-label="Fiche du client">' + [['voir', 'À voir'], ['rayon', 'Rayon' + (f.rayon.length ? ' ' + f.rayon.length : '')], ['tarif', 'Tarif'],
-    ['notes', 'Notes' + (f.notes.length ? ' ' + f.notes.length : '')], ['contacts', 'Contacts' + (f.contacts.length ? ' ' + f.contacts.length : '')]].map(function (x) {
-    return onglet('onglet', x[0], x[1], S.onglet === x[0], 'corps');
-  }).join('') + '</div><div class="defile" id="corps" role="tabpanel" aria-labelledby="o-' + S.onglet + '"><div class="corps">' + ONGLETS[S.onglet](f, c) + '</div></div>';
+  h += '<div class="menu" role="tablist" aria-label="Fiche du client">' + [['essentiel', 'L\'essentiel'], ['rayon', 'Rayon'], ['commande', 'Commande' + (n ? ' <span class="nbre">' + n + '</span>' : '')],
+    ['histo', 'Historique'], ['infos', 'Infos']].map(function (x) { return onglet('onglet', x[0], x[1], S.onglet === x[0], 'corps'); }).join('') +
+    '</div><div class="defile" id="corps" role="tabpanel" aria-labelledby="o-' + S.onglet + '"><div class="corps">' + ONGLETS[S.onglet](f, c) + '</div></div>';
+  // Une seule barre en bas : celle de la commande sur son onglet, celle de la visite ailleurs
+  if (S.onglet === 'commande' && n) { return h + '<div class="visite" id="total">' + totalHtml(c.id) + '</div>'; }
   if (v) {
-    h += '<div class="visite"><span><b>Visite en cours</b><small>depuis ' + e(hm(S.visite.t)) + '</small></span>' +
+    h += '<div class="visite"><span><b>Visite en cours</b><small>depuis ' + e((S.visite.t.slice(0, 10) === jour() ? '' : 'le ' + dmy(S.visite.t).slice(0, 5) + ' à ') + hm(S.visite.t)) + '</small></span>' +
       '<button class="bt fort" data-a="fin">Terminer la visite</button></div>';
   }
   return h;
+}
+function totalHtml(cid) {
+  var b = bonDe(cid), t = calculer(b);
+  return '<span><b>' + montant(t.apres) + ' HT</b><small>' + pl(b.lignes.length, 'produit', 'produits') + (t.apres !== t.avant ? ', au lieu de ' + montant(t.avant) : '') + '</small></span><button class="bt fort" data-a="relire">Relire le bon</button>';
 }
 function puce(n, t, d, m, bouton) {
   return '<div class="pt-l">' + (n ? '<i class="' + n + '" role="img" aria-label="' + {u: 'urgent', w: 'à surveiller', g: 'bon signe'}[n] + '"></i>' : '') + '<div><b>' + t + '</b>' + (d ? '<p>' + d + '</p>' : '') + '</div>' +
     (m ? '<em class="' + (m < 0 ? 'neg' : 'pos') + '">' + (m > 0 ? '+' : '') + euros(m) + '</em>' : '') + (bouton || '') + '</div>';
 }
+// Une rubrique repliée : son titre et l'essentiel en une ligne, le détail au toucher (une seule ouverte à la fois)
+function pli(id, titre, court_, dedans) {
+  var o = S.pli === id;
+  return '<section class="pli"><h2><button data-a="plier" data-v="' + id + '" aria-expanded="' + o + '"><span>' + titre + '<small>' + court_ + '</small></span><i aria-hidden="true">' + (o ? '−' : '+') + '</i></button></h2>' + (o ? '<div>' + dedans() + '</div>' : '') + '</section>';
+}
+function filtreRayon(f) {
+  var r = Object.keys(S.paq.rayons).filter(function (k) { return f.rayon.some(function (x) { return x.ray === k; }); });
+  if (S.ray && r.indexOf(S.ray) < 0) { S.ray = ''; }
+  return r.length < 2 ? '' : '<div class="puces serre">' + choix('ray', '', 'Tout', !S.ray) + r.map(function (k) { return choix('ray', k, S.paq.rayons[k], S.ray === k); }).join('') + '</div>';
+}
+function parRayon(f, une) {
+  return Object.keys(S.paq.rayons).filter(function (r) { return !S.ray || r === S.ray; }).map(function (r) {
+    var l = f.rayon.filter(function (x) { return x.ray === r; });
+    return l.length ? '<h2>' + e(S.paq.rayons[r]) + '<small>' + pl(l.length, 'cuvée', 'cuvées') + '</small></h2><div class="lot">' + l.map(function (x, i) { return une(x, i, l.length); }).join('') + '</div>' : '';
+  }).join('');
+}
+function noteHtml(n) {
+  var min = n.de && n.a ? Math.round((date(n.a) - date(n.de)) / 6e4) : 0;
+  return '<div class="note"><small>' + (TYPES[n.type] || 'Note') + ' · ' + dmy(n.le) + (n.de ? ' à ' + hm(n.de) : '') + (min ? ', ' + (min < 60 ? min + ' min' : Math.floor(min / 60) + ' h ' + deux(min % 60)) : '') + (n.par && n.type !== 'visite' ? ' · ' + e(n.par) : '') +
+    (n.op ? ' · <span class="att">' + (n.op.parti ? 'envoyée, pas encore reprise' : 'à envoyer') + '</span>' : '') + '</small><p>' + e(n.txt) + '</p>' +
+    (n.suivi ? '<small class="' + (n.fait ? '' : 'att') + '">' + (n.fait ? 'Relance faite' : 'À relancer le ' + dmy(n.suivi)) + '</small>' : '') + '</div>';
+}
+function bonLigne(b) {
+  return '<button class="note bon" data-a="bon" data-v="' + e(b.id) + '"><small>Commande · ' + dmy(b.le) + ' · ' + e(b.num) + '</small><b>' + montant(b.apres) + ' HT</b><small class="' + ({envoye: 'pos', echec: 'neg', doute: 'neg'}[b.etat] || 'att') + '">' + e(b.dit) + '</small></button>';
+}
 var ONGLETS = {
-  voir: function (f, c) {
-    var h = '', cr = c.cr, rel = f.notes.filter(function (n) { return n.suivi && !n.fait; }), av = derniereVisite(f);
-    var l = c.voir.map(function (x) { return puce(x[0], phrase(x[1]), phrase(x[2])); }).join('');
-    h += '<h2>Avec ce client' + (av ? '<small>dernière visite le ' + dmy(av) + '</small>' : '') + '</h2>' + (l || '<p class="rien">Rien de particulier à voir.</p>');
+  essentiel: function (f, c) {
+    var h = '', p = anticiper(c), rel = f.notes.filter(function (n) { return n.suivi && !n.fait; }), av = derniereVisite(f), l = c.voir, n = 3;
+    if (p.length) { h += '<div class="alerte"><h2>' + promosDites(p.length) + '</h2>' + p.map(promoHtml).join('') + '</div>'; }
+    h += '<div class="chiffres"><div><small>CA ' + e(court(S.paq.periode)) + '</small><b>' + euros(c.ca) + '</b> <span>' + evolution(c) + '</span></div>' +
+      '<div><small>Dernière commande</small><b>' + (f.bons.length ? dmy(f.bons[0].le) : moisDit(c.der)) + '</b></div><div><small>Dernière visite</small><b>' + (av ? dmy(av) : 'aucune') + '</b></div></div>';
     if (rel.length) {
-      h += '<h2>À relancer</h2>' + rel.map(function (n) {
-        return puce(n.suivi < jour() ? 'u' : 'w', dmy(n.suivi), e(n.txt), 0, n.id ? '<button class="bt fin" data-a="relance" data-v="' + n.id + '">C\'est fait</button>' : '');
+      h += '<h2>À relancer</h2>' + rel.map(function (x) {
+        return puce(x.suivi < jour() ? 'u' : 'w', dmy(x.suivi), e(x.txt), 0, x.id ? '<button class="bt fin" data-a="relance" data-v="' + x.id + '">C\'est fait</button>' : '');
       }).join('');
     }
-    if (cr && cr.changer.length) {
-      h += '<h2>À changer dans sa gamme</h2>' + cr.changer.map(function (x) {
-        var i = x[3] && f.rayon.some(function (r) { return cle(r.ref) === cle(x[3]); });
-        return puce('', phrase(x[1]), phrase(x[2]), 0, i ? '<button class="bt fin" data-a="cuvee" data-v="' + e(x[3]) + '">Ouvrir</button>' : '');
-      }).join('');
-    }
-    if (cr && cr.titre) {
-      h += '<h2>' + phrase(cr.titre) + '</h2>' + cr.pourquoi.concat(cr.compense).map(function (x) { return puce('', phrase(x[0]), phrase(x[1]), x[2]); }).join('');
-    }
-    c.accords.forEach(function (a) {
-      h += '<h2>Accord ' + a.an + (a.cout ? '<small>coût ' + e(a.cout) + '</small>' : '') + '</h2>' + a.lignes.map(function (x) {
-        return puce('', e(x[0]), e([x[1], x[2]].filter(Boolean).join(' ; ')));
-      }).join('');
-    });
+    h += '<h2>À retenir</h2>' + ((S.tout ? l : l.slice(0, n)).map(function (x) { return puce(x[0], phrase(x[1]), phrase(x[2])); }).join('') || '<p class="rien">Rien de particulier chez ce client.</p>');
+    if (l.length > n) { h += '<button class="plus" data-a="tout" aria-expanded="' + !!S.tout + '">' + (S.tout ? 'Voir moins' : l.length - n > 1 ? 'Voir les ' + (l.length - n) + ' autres points' : 'Voir un autre point') + '</button>'; }
     return h;
   },
   rayon: function (f, c) {
-    var h = '<div class="barre"><button class="bt fin large" style="margin:0" data-a="ajouter">Ajouter une cuvée</button></div>';
-    if (!f.rayon.length) { return h + '<p class="rien">Aucune cuvée notée en rayon chez ce client.</p>'; }
-    Object.keys(S.paq.rayons).forEach(function (r) {
-      var l = f.rayon.filter(function (x) { return x.ray === r; });
-      if (!l.length) { return; }
-      h += '<h2>' + e(S.paq.rayons[r]) + '<small>' + pl(l.length, 'cuvée', 'cuvées') + '</small></h2>' + l.map(function (x) {
-        var p = prix(c, x.ref), v = c.avis[cle(x.ref)], q = c.rot[cle(x.ref)], s = [];
-        if (x.etat === 'chg' && x.par) { s.push('par ' + nom(x.par)); }
-        if (p && p.an) { s.push(euros(p.an, 2)); }
-        if (v) { s.push('<span class="avis ' + e(v) + '">' + (AVIS[v] || '') + '</span>'); }
-        if (x.note) { s.push(e(x.note)); }
-        return '<div class="rl"><button class="nom" data-a="cuvee" data-v="' + e(x.ref) + '">' + nom(x.ref) + '<small>' + (s.join(' · ') || '\u00a0') + '</small></button>' +
-          '<span class="rot">' + (q ? nombre(q, q < 10 && q % 1 ? 1 : 0) + '<small>par mois</small>' : '') + '</span>' +
-          '<button class="pil ' + x.etat + (x.auto ? ' auto' : '') + '" data-a="etat" data-v="' + e(x.ref) + '" aria-label="' + e(cuvee(x.ref)[0] + ' : ' + (x.auto && x.etat === 'ok' ? 'à vérifier' : ETATS[x.etat]) + ', toucher pour changer') + '">' + (x.auto && x.etat === 'ok' ? 'À vérifier' : ETATS[x.etat]) + '</button></div>';
-      }).join('');
+    if (!f.rayon.length) { return '<div class="barre"><button class="bt fin large" data-a="ajouter">Ajouter une cuvée</button></div><p class="rien">Aucune cuvée notée en rayon chez ce client.</p>'; }
+    if (S.ranger) {
+      return '<div class="barre"><p>Glissez une cuvée par ses trois traits, ou touchez les flèches.</p><button class="bt fort" data-a="ranger">Terminé</button></div>' + filtreRayon(f) + parRayon(f, function (x, i, n) {
+        var t = e(cuvee(x.ref)[0]) + ', place ' + (i + 1) + ' sur ' + n;
+        return '<div class="rl range" data-ref="' + e(x.ref) + '"><span class="place">' + (i + 1) + '</span><span class="nom">' + nom(x.ref) + '</span>' +
+          '<button class="fl" data-a="monter" data-v="' + e(x.ref) + '" aria-label="Monter ' + t + '"' + (i ? '' : ' disabled') + '>▲</button><button class="fl" data-a="descendre" data-v="' + e(x.ref) + '" aria-label="Descendre ' + t + '"' + (i < n - 1 ? '' : ' disabled') + '>▼</button>' +
+          '<span class="poignee" aria-hidden="true"><i></i><i></i><i></i></span></div>';
+      });
+    }
+    return '<div class="barre deux"><button class="bt fin" data-a="ajouter">Ajouter une cuvée</button><button class="bt fin" data-a="ranger">Changer l\'ordre</button></div>' + filtreRayon(f) + parRayon(f, function (x) {
+      var p = prix(c, x.ref), v = c.avis[cle(x.ref)], q = c.rot[cle(x.ref)], s = [];
+      if (x.etat === 'chg' && x.par) { s.push('par ' + nom(x.par)); }
+      if (p && p.an) { s.push(euros(p.an, 2)); }
+      if (v) { s.push('<span class="avis ' + e(v) + '">' + (AVIS[v] || '') + '</span>'); }
+      if (x.note) { s.push(e(x.note)); }
+      return '<div class="rl"><button class="nom" data-a="cuvee" data-v="' + e(x.ref) + '">' + nom(x.ref) + '<small>' + (s.join(' · ') || '\u00a0') + '</small></button>' +
+        '<span class="rot">' + (q ? nombre(q, q < 10 && q % 1 ? 1 : 0) + '<small>par mois</small>' : '') + '</span>' +
+        '<button class="pil ' + x.etat + (x.auto ? ' auto' : '') + '" data-a="etat" data-v="' + e(x.ref) + '" aria-label="' + e(cuvee(x.ref)[0] + ' : ' + (x.auto && x.etat === 'ok' ? 'à vérifier' : ETATS[x.etat]) + ', toucher pour changer') + '">' + (x.auto && x.etat === 'ok' ? 'À vérifier' : ETATS[x.etat]) + '</button></div>';
     });
-    return h;
   },
-  tarif: function (f, c) {
-    var g = S.paq.grilles[c.grille];
-    if (!g) { return '<p class="rien">' + (c.grille_nom ? 'Le tarif « ' + e(c.grille_nom) + ' » n\'est pas encore déposé dans l\'app Ventes.' : 'Aucun tarif choisi pour ce client dans l\'app Ventes.') + '</p>'; }
-    return '<div class="barre"><input id="qt" type="search" aria-label="Chercher une cuvée" placeholder="Chercher une cuvée" autocomplete="off" autocorrect="off" value="' + e(S.qt) + '"></div><div class="puces">' +
-      Object.keys(S.paq.rayons).map(function (r) { return choix('coul', r, S.paq.rayons[r], S.coul === r); }).join('') +
-      '</div><div id="prix">' + prixHtml(f, c, g) + '</div>';
+  commande: function (f, c) {
+    var la = {}, h = '', l = lignesDe(c.id), autres, p = piedsDe(c, bonDe(c.id).lignes), d = brouillonDe(c.id);
+    f.rayon.forEach(function (x) { la[cle(x.ref)] = 1; });
+    autres = l.filter(function (x) { return !la[cle(x.ref)]; });
+    if (!l.length && f.bons.length) { h += bonLigne(f.bons[0]); }
+    h += '<div class="barre"><button class="bt fin large" data-a="chercher">Ajouter une cuvée qui n\'est pas en rayon</button></div>';
+    if (autres.length) { h += '<h2>Pas en rayon<small>' + pl(autres.length, 'cuvée', 'cuvées') + '</small></h2>' + autres.map(function (x) { return ligneCmd(c, x.ref); }).join(''); }
+    if (l.length && p.length) {
+      h += '<div class="ct"><div><b>' + e(p.map(function (x) { return x.dit + ' : ' + pourcent(x.pct / 100); }).join(', ')) + '</b><small>Prévu dans son accord ' + jour().slice(0, 4) + '</small></div><button class="bt fin" data-a="pied" aria-pressed="' + !!d.pied + '">' + (d.pied ? 'Retirer' : 'Appliquer') + '</button></div>';
+    }
+    return h + filtreRayon(f) + (f.rayon.length ? parRayon(f, function (x) { return ligneCmd(c, x.ref, x); }) : '<p class="rien">Aucune cuvée notée en rayon chez ce client.</p>');
   },
-  notes: function (f) {
-    return '<div class="barre"><button class="bt fort large" style="margin:0" data-a="note">Écrire une note</button></div>' + (f.notes.length ? f.notes.map(function (n) {
-      return '<div class="note"><small>' + (TYPES[n.type] || 'Note') + ' · ' + dmy(n.le) + (n.par ? ' · ' + e(n.par) : '') + (n.op ? ' · <span class="att">' + (n.op.parti ? 'envoyée, pas encore reprise' : 'à envoyer') + '</span>' : '') + '</small><p>' + e(n.txt) + '</p>' +
-        (n.suivi ? '<small class="' + (n.fait ? '' : 'att') + '">' + (n.fait ? 'Relance faite' : 'À relancer le ' + dmy(n.suivi)) + '</small>' : '') + '</div>';
-    }).join('') : '<p class="rien">Aucune note pour ce client.</p>');
+  histo: function (f) {
+    var l = f.notes.map(function (n) { return [n.type === 'visite' ? 'visite' : 'note', n.de || n.le, noteHtml(n)]; }).concat(f.bons.map(function (b) { return ['commande', b.le, bonLigne(b)]; }));
+    l = l.filter(function (x) { return !S.f || x[0] === S.f; }).map(function (x, i) { return [x, i]; }).sort(function (a, b) { return a[0][1] < b[0][1] ? 1 : a[0][1] > b[0][1] ? -1 : a[1] - b[1]; });
+    return '<div class="barre"><button class="bt fin large" data-a="note">Écrire une note</button></div><div class="puces serre">' + [['', 'Tout'], ['visite', 'Visites'], ['commande', 'Commandes'], ['note', 'Notes']].map(function (x) { return choix('filtre', x[0], x[1], S.f === x[0]); }).join('') + '</div>' +
+      (l.map(function (x) { return x[0][2]; }).join('') || '<p class="rien">' + ({visite: 'Aucune visite enregistrée.', commande: 'Aucun bon de commande.', note: 'Aucune note.'}[S.f] || 'Rien d\'enregistré chez ce client pour l\'instant.') + '</p>');
   },
-  contacts: function (f) {
-    return '<div class="barre"><button class="bt fin large" style="margin:0" data-a="contact" data-v="-1">Ajouter un contact</button></div>' + (f.contacts.length ? f.contacts.map(function (n, i) {
-      return '<div class="ct"><div><b>' + e(n.name || n.role) + '</b><small>' + e([n.name ? n.role : '', n.phone, n.email].filter(Boolean).join(' · ')) + (n.notes ? '\n' + e(n.notes) : '') + '</small></div>' +
-        (n.email ? '<a class="bt fin" href="mailto:' + e(n.email) + '">Écrire</a>' : '') + (n.id || !f.c ? '<button class="bt fin" data-a="contact" data-v="' + i + '">Modifier</button>' : '') + '</div>';
-    }).join('') : '<p class="rien">Aucun contact noté chez ce client.</p>');
+  infos: function (f, c) {
+    var cr = c.cr, g = S.paq.grilles[c.grille], h;
+    h = pli('chiffres', 'Chiffres', euros(c.ca) + ', ' + evolution(c), function () {
+      return '<div class="chiffres"><div><small>CA ' + e(court(S.paq.periode)) + '</small><b>' + euros(c.ca) + '</b></div><div><small>' + (c.ca_p ? euros(c.ca_p) + ' en ' + (S.paq.an - 1) : 'Évolution') + '</small><b>' + evolution(c) + '</b></div>' +
+        '<div><small>Bouteilles</small><b>' + nombre(c.bt) + '</b></div><div><small>' + (c.cours !== null ? 'Mois en cours' : 'Dernière commande') + '</small><b>' + (c.cours !== null ? euros(c.cours) : moisDit(c.der)) + '</b></div></div>' +
+        (cr && cr.titre ? '<h3>' + phrase(cr.titre) + '</h3>' + cr.pourquoi.concat(cr.compense).map(function (x) { return puce('', phrase(x[0]), phrase(x[1]), x[2]); }).join('') : '');
+    });
+    if (cr && cr.changer.length) {
+      h += pli('gamme', 'À changer dans sa gamme', pl(cr.changer.length, 'conseil', 'conseils'), function () {
+        return cr.changer.map(function (x) {
+          var i = x[3] && f.rayon.some(function (r) { return cle(r.ref) === cle(x[3]); });
+          return puce('', phrase(x[1]), phrase(x[2]), 0, i ? '<button class="bt fin" data-a="cuvee" data-v="' + e(x[3]) + '">Ouvrir</button>' : '');
+        }).join('');
+      });
+    }
+    h += pli('accords', 'Accords', c.accords.length ? c.accords.map(function (a) { return a.an; }).join(' et ') : 'aucun', function () {
+      return c.accords.map(function (a) {
+        return '<h3>Accord ' + a.an + (a.cout ? ', coût ' + e(a.cout) : '') + '</h3>' + a.lignes.map(function (x) { return puce('', e(x[0]), e([x[1], x[2]].filter(Boolean).join(' ; '))); }).join('');
+      }).join('') || '<p class="rien">Aucun accord cette année.</p>';
+    });
+    h += pli('tarif', 'Tarif', e(c.grille_nom || 'aucun'), function () {
+      if (!g) { return '<p class="rien">' + (c.grille_nom ? 'Le tarif « ' + e(c.grille_nom) + ' » n\'est pas encore déposé dans l\'app Ventes.' : 'Aucun tarif choisi pour ce client dans l\'app Ventes.') + '</p>'; }
+      return '<div class="barre"><input id="qt" type="search" aria-label="Chercher une cuvée" placeholder="Chercher une cuvée" autocomplete="off" autocorrect="off" value="' + e(S.qt) + '"></div><div class="puces">' +
+        Object.keys(S.paq.rayons).map(function (r) { return choix('coul', r, S.paq.rayons[r], S.coul === r); }).join('') + '</div><div id="prix">' + prixHtml(f, c, g) + '</div>';
+    });
+    return h + pli('contacts', 'Contacts', f.contacts.length ? e(f.contacts.map(function (n) { return n.name || n.role; }).slice(0, 2).join(', ')) + (f.contacts.length > 2 ? '…' : '') : 'aucun', function () {
+      return f.contacts.map(function (n, i) {
+        return '<div class="ct"><div><b>' + e(n.name || n.role) + '</b><small>' + e([n.name ? n.role : '', n.phone, n.email].filter(Boolean).join(' · ')) + (n.notes ? '\n' + e(n.notes) : '') + '</small></div>' +
+          (n.email ? '<a class="bt fin" href="mailto:' + e(n.email) + '">Écrire</a>' : '') + (n.id ? '<button class="bt fin" data-a="contact" data-v="' + i + '">Modifier</button>' : '') + '</div>';
+      }).join('') + '<div class="barre"><button class="bt fin large" data-a="contact" data-v="-1">Ajouter un contact</button></div>';
+    });
   }
 };
+function ligneCmd(c, ref, x) {
+  var v = cuvee(ref), l = ligneDe(c.id, ref), q = l ? l.q : 0, n = colis(ref), p = prix(c, ref), pu = l ? l.pu : p && p.an ? Math.round(p.an * 100) : 0, s = [], r = e(ref), t = e(v[0]);
+  s.push(pu ? montant(pu) : '<span class="att">prix à saisir</span>');
+  if (l && remiseDite(l)) { s.push('<span class="pos">' + remiseDite(l) + '</span>'); }
+  if (x && x.etat !== 'ok') { s.push('<span class="att">' + {chg: 'à changer', rup: 'rupture en rayon', rentrer: 'à rentrer'}[x.etat] + '</span>'); }
+  if (v[8]) { s.push('<span class="neg">' + e(v[8]) + '</span>'); }
+  return '<div class="rl' + (q ? ' pris' : '') + '"><button class="nom" data-a="ligne" data-v="' + r + '">' + nom(ref) + '<small>' + s.join(' · ') + '</small></button><div class="pas">' +
+    '<button data-a="moins" data-v="' + r + '" aria-label="Moins : ' + t + '"' + (q ? '' : ' disabled') + '>−</button><b>' + (q % n ? q : q / n) + '<small>' + (n === 1 ? (estBib(ref) ? 'BIB' : q > 1 ? 'unités' : 'unité') : q % n ? 'bouteilles' : q / n > 1 ? 'cartons' : 'carton') + '</small></b>' +
+    '<button data-a="plus" data-v="' + r + '" aria-label="Plus : ' + t + '"' + (v[7] === 'a' && !q ? ' disabled' : '') + '>+</button></div></div>';
+}
 function prixHtml(f, c, g) {
   var la = {}, l = Object.keys(S.paq.cuvees).filter(function (r) {
     var v = S.paq.cuvees[r];
@@ -537,7 +749,8 @@ function prixHtml(f, c, g) {
 function rendre(garde) {
   var app = $('#app'), a = $('#liste'), b = $('#corps'), ya = a ? a.scrollTop : 0, yb = b ? b.scrollTop : 0, actif = document.activeElement, ou = $('#feuille .fond') ? null : repere(actif);
   // Des fiches arrivent pendant une recherche : on ne remplace pas le champ sous le doigt
-  if (garde === true && actif && (actif.id === 'q' || actif.id === 'qt')) { etatReseau(); return; }
+  // … ni la liste pendant qu'on y déplace une cuvée
+  if (glisse || (garde === true && actif && (actif.id === 'q' || actif.id === 'qt'))) { etatReseau(); return; }
   if (!S.cle || !S.paq) { app.className = ''; app.innerHTML = accueil(); return; }
   if (S.cid && !parId[S.cid]) { S.cid = null; }
   app.className = S.cid ? 'fiche' : '';
@@ -545,6 +758,7 @@ function rendre(garde) {
   if (ou) { revenir(ou); }
   if ($('#liste')) { $('#liste').scrollTop = ya; }
   if ($('#corps') && garde !== 'haut') { $('#corps').scrollTop = yb; }
+  if (S.ranger) { ecouterPoignees(); }
   etatReseau();
 }
 // L'écran est redessiné à chaque geste : on retrouve le bouton où l'on était
@@ -568,16 +782,97 @@ function accueil() {
     '<button class="bt fort large" data-a="sync">Réessayer</button><button class="bt fin large" data-a="oublier">Changer de code</button></main>';
 }
 
+function pasDe(ref, n) {
+  var x = fiche(S.cid).rayon.filter(function (r) { return cle(r.ref) === cle(ref); })[0];
+  deplacer(ref, fiche(S.cid).rayon.filter(function (r) { return r.ray === x.ray; }).indexOf(x) + n);
+}
+
+// ── Déplacer une cuvée : un doigt sur les trois traits, elle suit ; un trait montre où elle ira ──
+// Safari 12 n'a ni Pointer Events ni « touch-action: none » : événements tactiles, avec preventDefault pour que la liste ne défile pas
+var glisse = null;
+function ecouterPoignees() {
+  Array.prototype.forEach.call(document.querySelectorAll('.poignee'), function (p) {
+    p.addEventListener('touchstart', function (ev) {
+      if (ev.touches.length > 1 || glisse) { return; }
+      ev.preventDefault();
+      saisirCuvee(p.parentNode, ev.touches[0].clientY);
+    }, {passive: false});
+    p.addEventListener('touchmove', function (ev) { if (glisse) { ev.preventDefault(); glisse.y = ev.touches[0].clientY; suivreDoigt(); } }, {passive: false});
+    p.addEventListener('touchend', function (ev) { ev.preventDefault(); poserCuvee(true); }, {passive: false});
+    p.addEventListener('touchcancel', function () { poserCuvee(false); });
+    p.addEventListener('mousedown', function (ev) { if (ev.button === 0) { ev.preventDefault(); saisirCuvee(p.parentNode, ev.clientY); } });
+  });
+}
+document.addEventListener('mousemove', function (ev) { if (glisse) { glisse.y = ev.clientY; suivreDoigt(); } });
+document.addEventListener('mouseup', function () { poserCuvee(true); });
+function saisirCuvee(r, y) {
+  var l = Array.prototype.slice.call(r.parentNode.children), i = l.indexOf(r);
+  glisse = {r: r, zone: r.parentNode, l: l, i: i, vers: i, y: y, y0: y, boite: $('#corps'), s0: $('#corps').scrollTop, t: 0};
+  r.classList.add('tenue');
+  requestAnimationFrame(defiler);
+}
+function suivreDoigt() {
+  var g = glisse, p = g.y - g.zone.getBoundingClientRect().top, vers = g.l.length - 1, k, x;
+  g.r.style.transform = 'translateY(' + (g.y - g.y0 + g.boite.scrollTop - g.s0) + 'px)';
+  // Sa place : devant la première autre cuvée dont le milieu est sous le doigt
+  for (k = 0, x = 0; k < g.l.length; k++) {
+    if (k === g.i) { continue; }
+    if (p < g.l[k].offsetTop + g.l[k].offsetHeight / 2) { vers = x; break; }
+    x++;
+  }
+  g.vers = vers;
+  x = g.l.filter(function (r) { return r !== g.r; });
+  g.l.forEach(function (r) { r.classList.remove('devant', 'derriere'); });
+  if (vers !== g.i) { if (vers < x.length) { x[vers].classList.add('devant'); } else { x[x.length - 1].classList.add('derriere'); } }
+}
+// Doigt près du bord : la liste avance, plus vite quand il s'en approche
+function defiler(t) {
+  var g = glisse, b, bord = 80, v = 0;
+  if (!g) { return; }
+  b = g.boite.getBoundingClientRect();
+  if (g.y < b.top + bord) { v = g.y - b.top - bord; } else if (g.y > b.bottom - bord) { v = g.y - b.bottom + bord; }
+  if (v && g.t) {
+    g.boite.scrollTop += Math.max(-160, Math.min(160, v)) * Math.min(50, t - g.t) / 130;
+    suivreDoigt();
+  }
+  g.t = t;
+  requestAnimationFrame(defiler);
+}
+function poserCuvee(garde) {
+  var g = glisse;
+  if (!g) { return; }
+  glisse = null;
+  g.r.classList.remove('tenue');
+  g.r.style.transform = '';
+  g.l.forEach(function (r) { r.classList.remove('devant', 'derriere'); });
+  if (garde && g.vers !== g.i) { deplacer(g.r.getAttribute('data-ref'), g.vers); } else { rendre(); }
+}
+function deplacer(ref, vers) {
+  var f = fiche(S.cid), x = f.rayon.filter(function (r) { return cle(r.ref) === cle(ref); })[0], l, d = S.ops[S.ops.length - 1];
+  if (!x) { return; }
+  l = f.rayon.filter(function (r) { return r.ray === x.ray && r !== x; });
+  vers = Math.max(0, Math.min(l.length, vers));
+  // La même cuvée déplacée plusieurs fois de suite : une seule saisie
+  if (d && d.k === 'place' && d.c === S.cid && cle(d.ref) === cle(ref) && !d.parti && !d.refus && !enCours) { S.ops.pop(); }
+  saisir(S.cid, 'place', {ref: ref, devant: l[vers] ? l[vers].ref : '', derriere: vers ? l[vers - 1].ref : ''});
+  rendre();
+  $('#annonce').textContent = cuvee(ref)[0] + ', place ' + (vers + 1) + ' sur ' + (l.length + 1);
+}
+
 // ── Feuilles (fenêtres) ──
 // Safari 12 n'a ni <dialog> ni « inert » : la fenêtre est nommée, prend le focus, cache le reste, et le rend en se fermant
 var venuDe = null;
-function feuille(titre, dedans) {
+function feuille(titre, dedans, genre) {
+  var d = $('#feuille .defile'), memeType = d && feuille.t === (S.feuille || {}).type, y = memeType ? d.scrollTop : 0;
   var neuve = !$('#feuille .fond'), ou = neuve ? null : repere(document.activeElement);
   if (neuve) { venuDe = repere(document.activeElement); }
-  $('#feuille').innerHTML = '<div class="fond' + (neuve ? ' entre' : '') + '" data-a="fermer-fond"><div class="pan" role="dialog" aria-modal="true" aria-labelledby="titre"><header><h2 id="titre" tabindex="-1">' + titre + '</h2>' +
+  $('#feuille').innerHTML = '<div class="fond' + (neuve ? ' entre' : '') + '" data-a="fermer-fond"><div class="pan' + (genre ? ' ' + genre : '') + '" role="dialog" aria-modal="true" aria-labelledby="titre"><header><h2 id="titre" tabindex="-1">' + titre + '</h2>' +
     '<button data-a="fermer" aria-label="Fermer">×</button></header><div class="defile"><div class="dedans">' + dedans + '</div></div></div></div>';
   $('#app').setAttribute('aria-hidden', 'true');
+  feuille.t = (S.feuille || {}).type;
+  if (y) { $('#feuille .defile').scrollTop = y; }
   if (neuve) { $('#titre').focus(); } else if (ou) { revenir(ou, '#feuille'); }
+  if (!$('#feuille').contains(document.activeElement)) { $('#titre').focus(); }
 }
 function fermer() {
   var a = document.activeElement;
@@ -607,23 +902,24 @@ function feuilleCuvee() {
       '<button class="bt fin" data-a="par" data-v="' + e(r) + '" aria-label="Choisir ' + e(w[0]) + '">Choisir</button></div>';
   }).join('') || '<p class="rien">' + (l ? 'L\'app Ventes n\'a pas d\'autre cuvée à proposer.' : 'Cuvée ajoutée sans réseau : les plus proches arriveront au prochain échange.') + '</p>');
   h += '<div class="duo"><button class="bt fin" data-a="toutes">' + (S.feuille.toutes ? 'Les plus proches' : 'Voir toutes les cuvées') + '</button><button class="bt fin neg" data-a="retirer">Retirer du rayon</button></div>';
-  var d = $('#feuille .defile'), y = d ? d.scrollTop : 0;
   feuille(nom(x.ref), h);
-  $('#feuille .defile').scrollTop = y;
 }
 function ajoutListe(q) {
   var f = fiche(S.cid), la = {};
   f.rayon.forEach(function (x) { la[cle(x.ref)] = 1; });
   return Object.keys(S.paq.cuvees).filter(function (r) {
     var v = S.paq.cuvees[r];
-    return v[7] !== 'a' && !la[cle(r)] && (!q || trouve(q, v[0] + ' ' + v[3] + ' ' + v[4] + ' ' + r));
+    return v[7] !== 'a' && (S.feuille.pour || !la[cle(r)]) && (!q || trouve(q, v[0] + ' ' + v[3] + ' ' + v[4] + ' ' + r));
   }).sort(function (a, b) { return (S.paq.cuvees[a][6] || 999) - (S.paq.cuvees[b][6] || 999); }).slice(0, 40).map(function (r) {
     var v = S.paq.cuvees[r];
-    return '<div class="ct"><div><b>' + nom(r) + '</b><small>' + e([v[4], v[3], v[8]].filter(Boolean).join(' · ')) + '</small></div><button class="bt fin" data-a="ajout" data-v="' + e(r) + '">Ajouter</button></div>';
+    return '<div class="ct"><div><b>' + nom(r) + '</b><small>' + e([v[4], v[3], v[8]].filter(Boolean).join(' · ')) + (S.feuille.pour && lignesDe(S.cid).some(function (x) { return cle(x.ref) === cle(r); }) ? ' · <span class="pos">dans la commande</span>' : '') + '</small></div><button class="bt fin" data-a="' + (S.feuille.pour ? 'ligne' : 'ajout') + '" data-v="' + e(r) + '">' + (S.feuille.pour ? 'Commander' : 'Ajouter') + '</button></div>';
   }).join('') || '<p class="rien">Aucune cuvée trouvée.</p>';
 }
+function feuilleAjout() {
+  feuille(S.feuille.pour ? 'Ajouter à la commande' : 'Ajouter une cuvée', '<input id="qa" type="search" aria-label="Chercher une cuvée" placeholder="Nom, domaine ou code" autocomplete="off" autocorrect="off" value="' + e(S.feuille.q) + '"><div id="la">' + ajoutListe(S.feuille.q) + '</div>');
+}
 function choixDate() {
-  return '<label for="suivi">Me le rappeler le (facultatif)</label><input id="suivi" type="date" min="' + jour() + '"><div class="puces">' +
+  return '<label for="suivi">Me le rappeler le (facultatif)</label><input id="suivi" type="date" min="' + jour() + '" value="' + e((S.feuille || {}).suivi) + '"><div class="puces">' +
     [['7', 'Dans 1 semaine'], ['14', '2 semaines'], ['30', '1 mois']].map(function (x) { return '<button data-a="dans" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>';
 }
 function feuilleNote() {
@@ -640,14 +936,16 @@ function resume() {
     if (o.k === 'retrait') { return 'Sortie du rayon : ' + n(o.ref); }
     if (o.k === 'echange') { return 'Échange fait : ' + n(o.ref) + ' remplacée par ' + n(o.par); }
     if (o.k === 'contact') { return 'Contact : ' + (o.name || o.role); }
+    if (o.k === 'commande') { return 'Bon de commande ' + o.num + ' : ' + montant(o.apres) + ' HT'; }
     return '';
   }).filter(Boolean).join('\n');
 }
 function feuilleFin() {
-  var r = resume();
-  feuille('Fin de visite · ' + e(parId[S.cid].nom), '<label for="txt" style="margin-top:0">Ce qui s\'est dit</label><textarea id="txt" placeholder="Commande, demandes, prochaine action">' + e(S.brouillon[S.cid] || '') + '</textarea>' +
+  var r = resume(), b = bonDe(S.cid), n = b.lignes.length;
+  feuille('Fin de visite · ' + e(parId[S.cid].nom), (n ? '<div class="alerte"><div class="pt-l"><div><b>Commande de ' + montant(calculer(b).apres) + ' HT pas encore envoyée</b><p>' + pl(n, 'produit', 'produits') + '</p></div><button class="bt fort" data-a="relire">Relire et envoyer</button></div></div>' : '') +
+    '<label for="txt"' + (n ? '' : ' style="margin-top:0"') + '>Ce qui s\'est dit (facultatif)</label><textarea id="txt" placeholder="Demandes, prochaine action">' + e(S.brouillon[S.cid] || '') + '</textarea>' +
     (r ? '<h3>Ajouté au compte rendu</h3><p style="white-space:pre-wrap;color:var(--texte-2)">' + e(r) + '</p>' : '') + choixDate() +
-    '<div class="duo"><button class="bt fin" data-a="abandon">Terminer sans noter</button><button class="bt fort" data-a="cloturer">Enregistrer la visite</button></div>');
+    '<div class="duo"><button class="bt fin" data-a="abandon">Ne pas garder cette visite</button><button class="bt fort" data-a="cloturer">Enregistrer la visite</button></div>');
 }
 function feuilleContact(i) {
   var n = i >= 0 ? fiche(S.cid).contacts[i] : {role: '', name: '', phone: '', email: '', notes: ''};
@@ -659,7 +957,9 @@ function feuilleContact(i) {
 function decrire(o) {
   var n = o.ref ? cuvee(o.ref)[0] : '';
   return {note: (TYPES[o.type] || 'Note') + ' : ' + (o.txt || '') + (o.suivi ? '\nÀ relancer le ' + dmy(o.suivi) : ''), relance: 'Relance faite', contact: 'Contact : ' + [o.role, o.name, o.phone, o.email, o.notes].filter(Boolean).join(' · '),
-    etat: n + ' : ' + ETATS[o.etat] + (o.par ? ', par ' + cuvee(o.par)[0] : ''), ajout: 'Ajout : ' + n, retrait: 'Retrait : ' + n, echange: 'Échange : ' + n + ' par ' + (o.par ? cuvee(o.par)[0] : '')}[o.k];
+    etat: n + ' : ' + ETATS[o.etat] + (o.par ? ', par ' + cuvee(o.par)[0] : ''), ajout: 'Ajout : ' + n, retrait: 'Retrait : ' + n, echange: 'Échange : ' + n + ' par ' + (o.par ? cuvee(o.par)[0] : ''),
+    place: 'Changée de place : ' + n, jours: 'Jour de visite : ' + (enMots(o.jours || []) || 'aucun'), visite: 'Visite du ' + dmy(o.debut) + (o.txt ? ' : ' + o.txt : '') + (o.suivi ? '\nÀ relancer le ' + dmy(o.suivi) : ''),
+    commande: 'Bon de commande ' + numBon(o) + ' : ' + montant(o.apres) + ' HT, ' + pl((o.lignes || []).length, 'produit', 'produits') + ', pour ' + (o.mails || []).join(', ')}[o.k];
 }
 function feuilleEnvois() {
   var att = S.ops.filter(function (o) { return o.parti && !o.refus; }).length, tard = S.ops.some(function (o) { return o.parti && !o.refus && instant() - o.parti > 6e5; });
@@ -675,10 +975,102 @@ function feuilleEnvois() {
     (S.garde ? '' : '<p class="att" style="margin-top:8px">L\'app n\'est pas encore gardée sur l\'iPad : laissez-la ouverte avec du réseau, sinon elle ne s\'ouvrira pas hors ligne.</p>') +
     (S.paq.manque.length ? '<p class="neg" style="margin-top:8px">Fiches absentes, leur calcul a échoué dans l\'app Ventes : ' + e(S.paq.manque.map(function (x) { return x[1]; }).join(', ')) + '.</p>' : '') +
     (S.reseau === 'refuse' ? '' : '<button class="bt fort large" style="margin-top:14px" data-a="sync">Synchroniser maintenant</button>') +
+    (S.pannes.length ? '<h3>Bons de commande pas partis</h3>' + S.pannes.map(function (x) { return '<div class="ct"><div><b>' + e(x[0].nom) + ', ' + montant(x[1].apres) + ' HT</b><small class="neg">' + e(x[1].dit) + '</small></div></div>'; }).join('') + '<p class="petit">Dans l\'app Ventes, Gérer, Administration, iPad : « Bons de commande » permet de les renvoyer.</p>' : '') +
     (S.ops.length ? '<h3>Pas encore reprises par l\'app Ventes</h3>' : '') + S.ops.slice().sort(function (a, b) { return (b.refus ? 1 : 0) - (a.refus ? 1 : 0) || b.n - a.n; }).map(function (o) {
       return '<div class="ct"><div><b>' + e(parId[o.c] ? parId[o.c].nom : 'Client n° ' + o.c) + '</b><small class="lisible">' + e(decrire(o)) + '</small><small>' + (o.refus ? '<span class="neg">Refusée : ' + e(o.refus) + '</span>' : o.parti ? 'Envoyée, en attente de l\'app Ventes' : '<span class="att">À envoyer</span>') + '</small></div>' +
-        (o.refus ? '<button class="bt fin" data-a="renvoyer" data-v="' + o.id + '">Renvoyer</button><button class="bt fin" data-a="vu" data-v="' + o.id + '">Effacer</button>' : '') + '</div>';
+        (o.refus ? (o.k === 'commande' ? '<button class="bt fin" data-a="reprendre" data-v="' + o.id + '">Reprendre</button>' : '<button class="bt fin" data-a="renvoyer" data-v="' + o.id + '">Renvoyer</button>') + '<button class="bt fin" data-a="vu" data-v="' + o.id + '">Effacer</button>' : '') + '</div>';
     }).join(''));
+}
+
+// ── Bon de commande ──
+// Le bon, présenté comme le PDF. modif : toucher une ligne la corrige
+function papier(b, t, modif) {
+  var c = b.c;
+  return '<div class="papier"><div class="pa-t"><b>Bon de commande</b><small>' + (b.num ? 'N° ' + e(b.num) + ' · ' : '') + dmy(b.le) + (b.rep ? ' · ' + e(b.rep) : '') + '</small></div>' +
+    '<div class="pa-m"><b>' + e(c.nom) + '</b><small>' + e([c.ville, c.code ? 'code client ' + c.code : ''].filter(Boolean).join(' · ')) + '</small></div>' + b.lignes.map(function (l, i) {
+      var x = t.lignes[i], r = remiseDite(l), q = modif ? 'button' : 'div';
+      return '<' + q + ' class="pa-l"' + (modif ? ' data-a="ligne" data-v="' + e(l.ref) + '"' : '') + '><span><b>' + e(l.nom) + '</b><small>Code ' + e(l.ref) + (l.coul ? ' · ' + e(l.coul) : '') + '</small><small>' + (l.pu ? montant(l.pu) : '<em class="faux">prix à saisir</em>') + ' · ' + qteDite(l, x.grat) + '</small></span>' +
+        '<span class="pa-p"><b>' + montant(x.net) + '</b>' + (r ? '<small><s>' + montant(x.brut) + '</s></small><small>' + r + '</small>' : '') + '</span></' + q + '>';
+    }).join('') +
+    '<dl><dt>Total HT avant remise</dt><dd>' + montant(t.avant) + '</dd>' + (t.net !== t.avant ? '<dt>Remises sur les produits</dt><dd>' + montant(t.net - t.avant) + '</dd>' : '') +
+    b.pieds.map(function (p, i) { return '<dt>' + e(p.dit) + ' (' + pourcent(p.pct / 100) + ')</dt><dd>' + montant(-t.pieds[i]) + '</dd>'; }).join('') +
+    '<dt class="fort">Total HT après remise</dt><dd class="fort">' + montant(t.apres) + '</dd></dl>' + (b.rem && !modif ? '<p><b>Remarque</b><br>' + e(b.rem) + '</p>' : '') + '</div>';
+}
+function feuilleRelire() {
+  var b = bonDe(S.cid), t = calculer(b), x = S.feuille;
+  if (!b.lignes.length) { retour(); return; }
+  b.c = fiche(S.cid).c;
+  b.le = jour();
+  if (x.mails === undefined) { x.mails = S.mails; }
+  feuille('Relire avant l\'envoi', papier(b, t, true) + '<p class="petit">Touchez un produit pour le corriger.</p><label for="rem">Remarque sur le bon (facultatif)</label><textarea id="rem" style="min-height:70px" placeholder="Livraison, horaires, référence du magasin">' + e(b.rem) + '</textarea>' +
+    '<label for="mails">Envoyer le PDF à</label><input id="mails" type="email" multiple autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="commandes@exemple.fr" value="' + e(x.mails) + '" aria-describedby="err">' +
+    '<p class="petit">Plusieurs adresses : séparez-les par une virgule.' + (S.paq.mail === false ? ' <span class="att">L\'envoi par mail n\'est pas encore réglé dans l\'app Ventes : le bon y sera gardé, et partira dès que ce sera fait.</span>' : '') + '</p>' +
+    '<p class="erreur" id="err" role="alert"></p><div class="duo"><button class="bt fin" data-a="fermer">' + (x.retour ? 'Retour' : 'Continuer la saisie') + '</button><button class="bt fort" data-a="commander">Envoyer le bon</button></div>', 'large');
+}
+function feuilleBon() {
+  var b = fiche(S.cid).bons.filter(function (x) { return x.id === S.feuille.id; })[0];
+  if (!b) { fermer(); return; }
+  b = Object.assign({}, b, {c: fiche(S.cid).c});
+  feuille('Bon ' + e(b.num), '<p class="' + ({envoye: 'pos', echec: 'neg', doute: 'neg'}[b.etat] || 'att') + '" style="margin-bottom:12px">' + e(b.dit) + '</p>' + papier(b, calculer(b)) +
+    ({echec: 1, doute: 1}[b.etat] ? '<p class="petit">Dans l\'app Ventes, Gérer, Administration, iPad : « Bons de commande » permet de le renvoyer.</p>' : '') +
+    '<div class="duo"><button class="bt fin" data-a="reprendre" data-v="' + e(b.id) + '">Recommander la même chose</button><button class="bt fort" data-a="fermer">Fermer</button></div>', 'large');
+}
+// Une ligne de la commande : chaque changement est gardé tout de suite
+var PCTS = [0, 5, 10, 15, 20], OFFRES = ['', '5+1', '4+2', '10+1'];
+function feuilleLigne() {
+  var x = S.feuille, l = ligneDe(S.cid, x.ref, true), n = colis(x.ref), v = cuvee(x.ref), p = prix(parId[S.cid], x.ref), o = l.offre ? l.offre.join('+') : '';
+  if (x.autre === undefined) { x.autre = OFFRES.indexOf(o) < 0; }
+  function pas(id, val, t) {
+    return '<div class="pas grand"><button data-a="bouger" data-v="' + id + '-" aria-label="Moins, ' + t + '">−</button><input id="' + id + '" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="' + t + '" value="' + val + '"><button data-a="bouger" data-v="' + id + '+" aria-label="Plus, ' + t + '">+</button><span>' + t + '</span></div>';
+  }
+  feuille(nom(x.ref), '<p class="petit" style="margin-top:0">' + e(['code ' + x.ref, v[4], v[3]].filter(Boolean).join(' · ')) + '</p>' + (v[8] ? '<p class="neg">' + e(v[8]) + '</p>' : '') +
+    '<h3>Quantité livrée, gratuites comprises</h3>' + (n === 1 ? pas('l-c', l.q, estBib(x.ref) ? 'BIB' : 'unités') : '<div class="cote">' + pas('l-c', Math.floor(l.q / n), 'cartons de ' + n) + pas('l-b', l.q % n, 'bouteilles en plus') + '</div>') +
+    '<div class="cote"><div><label for="l-p">Prix HT ' + (n === 1 ? 'l\'unité' : 'la bouteille') + '</label><input id="l-p" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" value="' + (l.pu ? nombre(l.pu / 100, 2) : '') + '" aria-describedby="l-dp"><p class="petit" id="l-dp">' + (p && p.an ? 'Son tarif : ' + euros(p.an, 2) : '<span class="att">Pas dans son tarif' + (v[9] ? ', souvent vendu ' + euros(v[9], 2) : '') + '</span>') + '</p></div>' +
+    '<div><label for="l-r">Remise en %</label><input id="l-r" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="' + (l.pct ? nombre(l.pct / 10, l.pct % 10 ? 1 : 0) : '') + '"></div></div>' +
+    '<div class="puces serre">' + PCTS.map(function (k) { return choix('pct', k, k ? k + ' %' : 'Sans remise', l.pct === k * 10); }).join('') + '</div>' +
+    '<h3>Gratuité</h3><div class="puces serre">' + OFFRES.map(function (k) { return choix('offre', k, k || 'Aucune', !x.autre && k === o); }).join('') + choix('offre', 'autre', 'Autre', x.autre) + '</div>' +
+    (x.autre ? '<div class="cote"><div><label for="l-x">Payées</label><input id="l-x" type="text" inputmode="numeric" autocomplete="off" value="' + (l.offre ? l.offre[0] : '') + '"></div><div><label for="l-y">Offertes</label><input id="l-y" type="text" inputmode="numeric" autocomplete="off" value="' + (l.offre ? l.offre[1] : '') + '"></div></div>' : '') +
+    '<div class="bilan" id="l-dit" role="status">' + ligneDite(l) + '</div><button class="plus" data-a="partout"' + (l.pct || l.offre ? '' : ' hidden') + '>Mettre cette remise sur toute la commande</button>' +
+    '<div class="duo"><button class="bt fin neg" data-a="oter">Retirer du bon</button><button class="bt fort" data-a="fermer">Terminé</button></div>');
+}
+function ligneDite(l) {
+  var n = colis(l.ref), g = gratuites(l.q, n, l.offre), t = calculer({lignes: [{q: l.q, pu: l.pu, pct: l.pct, offre: l.offre, colis: n}], pieds: []});
+  if (!l.q) { return 'Choisissez une quantité.'; }
+  if (!l.pu) { return '<span class="att">Saisissez le prix HT.</span>'; }
+  return '<b>' + montant(t.apres) + ' HT</b>' + (t.apres !== t.avant ? ' au lieu de ' + montant(t.avant) : '') + (g ? '<br>' + pl(l.q, 'livrée', 'livrées') + ' : ' + pl(l.q - g, 'payée', 'payées') + ' et ' + pl(g, 'gratuite', 'gratuites') : '') +
+    (l.offre && !g ? '<br><span class="att">Quantité trop petite pour une gratuité ' + l.offre.join('+') + '.</span>' : '');
+}
+// Un champ de la ligne vient de changer
+function lireLigne(id, v) {
+  var x = S.feuille, l = ligneDe(S.cid, x.ref, true), n = colis(x.ref), y = lu(v), a;
+  if (id === 'l-c' || id === 'l-b') { l.q = Math.min(99999, (parseInt(val('l-c'), 10) || 0) * n + (n > 1 ? parseInt(val('l-b'), 10) || 0 : 0)); }
+  if (id === 'l-p') { l.pu = y > 0 && y < 100000 ? Math.round(y * 100) : 0; }
+  if (id === 'l-r') { l.pct = y > 0 && y <= 100 ? Math.round(y * 10) : 0; }
+  if (id === 'l-x' || id === 'l-y') { a = [parseInt(val('l-x'), 10) || 0, parseInt(val('l-y'), 10) || 0]; l.offre = a[0] > 0 && a[1] > 0 && a[0] < 100 && a[1] < 100 ? a : null; }
+  $('#l-dit').innerHTML = ligneDite(l);
+  $('[data-a="partout"]').hidden = !(l.pct || l.offre);
+  garderReste();
+}
+// 1 carton et 8 bouteilles deviennent 2 cartons et 2 bouteilles
+function accorder() {
+  var l = ligneDe(S.cid, S.feuille.ref, true), n = colis(l.ref);
+  $('#l-c').value = Math.floor(l.q / n);
+  if (n > 1) { $('#l-b').value = l.q % n; }
+}
+function feuilleJours() {
+  var x = S.feuille, c = parId[S.cid], la = duJour(hui()), ici = la.l.concat(la.plus).indexOf(c) >= 0;
+  feuille('Jour de visite', '<p>' + e(c.nom) + ' apparaîtra tout seul dans la liste de ces jours-là.</p><div class="puces">' + [1, 2, 3, 4, 5, 6].map(function (j) { return choix('unjour', j, JOURS[j], x.jours.indexOf(j) >= 0); }).join('') + '</div>' +
+    (ici && !ajoute(c.id) ? '' : '<button class="plus" data-a="tour">' + (ajoute(c.id) ? 'Retirer de la liste d\'aujourd\'hui' : 'L\'ajouter seulement à la liste d\'aujourd\'hui') + '</button>') +
+    '<div class="duo"><button class="bt fin" data-a="fermer">Fermer</button><button class="bt fort" data-a="poserjours">Enregistrer</button></div>');
+}
+function feuillePromos() { feuille('À anticiper, ' + dateDe(jourVu()).toLowerCase(), '<p class="petit" style="margin-top:0">Promotions faites l\'an dernier, dont la date anniversaire tombe dans moins de 2 semaines.</p>' + promosHtml()); }
+var FEUILLES = {ajout: feuilleAjout, fin: feuilleFin, relire: feuilleRelire, ligne: feuilleLigne, bon: feuilleBon, cuvee: feuilleCuvee, jours: feuilleJours, promos: feuillePromos, envois: feuilleEnvois, note: feuilleNote};
+// Une fenêtre ouverte depuis une autre y ramène en se fermant
+function ouvre(x) { if (S.feuille) { x.retour = S.feuille; } S.feuille = x; FEUILLES[x.type](); }
+function retour() {
+  var x = S.feuille, r = x && x.retour;
+  if (x && x.type === 'ligne') { garderCmd(S.cid); }
+  if (r) { S.feuille = r; FEUILLES[r.type](); rendre(); } else { fermer(); rendre(); }
 }
 function toast(t, id) {
   var b = $('#toast');
@@ -693,23 +1085,117 @@ function val(id) { var x = $('#' + id); return x ? x.value.trim() : ''; }
 function changerEtat(ref, etat, par) {
   var avant = S.ops.filter(function (o) { return !o.parti && !o.refus && o.k === 'etat' && o.c === S.cid && cle(o.ref) === cle(ref); })[0];
   var o = saisir(S.cid, 'etat', {ref: ref, etat: etat, par: par || ''});
-  if (avant) { delete avant.avant; o.avant = avant; }
+  if (avant) { delete avant.prec; o.prec = avant; }
   garderOps();
   toast(cuvee(ref)[0] + ' : ' + (par ? 'à changer par ' + cuvee(par)[0] : ETATS[etat]), o.id);
 }
 var ACTIONS = {
   vue: function (v) { S.vue = v; S.q = ''; rendre(); $('#liste').scrollTop = 0; },
-  client: function (v) { S.cid = +v; S.onglet = 'voir'; S.qt = ''; S.coul = ''; rendre('haut'); },
-  retour: function () { S.cid = null; rendre(); },
-  onglet: function (v) { S.onglet = v; rendre('haut'); },
-  tour: function () {
-    var n = S.tour.length;
-    S.tour = S.tour.filter(function (x) { return x.id !== S.cid; });
-    if (S.tour.length === n) { S.tour.push({id: S.cid, fait: false}); }
-    garderReste();
+  jour: function (v) { S.j = +v === hui() ? 0 : +v; rendre(); $('#liste').scrollTop = 0; },
+  sansjour: function (v) { S.sansjour = !!v; rendre(); },
+  prio: function () { S.prio = !S.prio; rendre(); },
+  promos: function () { S.feuille = {type: 'promos'}; feuillePromos(); },
+  client: function (v) {
+    if (S.feuille) { venuDe = null; fermer(); }
+    Object.assign(S, {cid: +v, onglet: 'essentiel', qt: '', coul: '', ray: '', f: '', pli: '', tout: false, ranger: false});
+    rendre('haut');
+  },
+  retour: function () { S.cid = null; S.ranger = false; rendre(); },
+  onglet: function (v) { S.onglet = v; S.ranger = false; rendre('haut'); },
+  tout: function () { S.tout = !S.tout; rendre(); },
+  plier: function (v) { S.pli = S.pli === v ? '' : v; rendre(); },
+  ray: function (v) { S.ray = v; rendre(); },
+  filtre: function (v) { S.f = v; rendre(); },
+  jours: function () { S.feuille = {type: 'jours', jours: fiche(S.cid).jours.slice()}; feuilleJours(); },
+  unjour: function (v, b) {
+    var l = S.feuille.jours, i = l.indexOf(+v);
+    if (i < 0) { l.push(+v); l.sort(); } else { l.splice(i, 1); }
+    b.className = i < 0 ? 'on' : '';
+    b.setAttribute('aria-pressed', i < 0);
+  },
+  poserjours: function () {
+    var l = S.feuille.jours;
+    if (l.join() !== fiche(S.cid).jours.join()) { saisir(S.cid, 'jours', {jours: l}); toast(l.length ? 'Visite : ' + enMots(l) + '.' : 'Plus de jour de visite.'); }
+    fermer();
     rendre();
   },
-  vider: function () { S.tour = []; garderReste(); rendre(); },
+  tour: function () {
+    var la = ajoute(S.cid);
+    S.tour = S.tour.filter(function (x) { return x.id !== S.cid && parId[x.id] && ajoute(x.id); });
+    if (!la) { S.tour.push({id: S.cid, le: jour()}); }
+    garderReste();
+    fermer();
+    rendre();
+    toast(la ? 'Retiré de la liste d\'aujourd\'hui.' : 'Ajouté à la liste d\'aujourd\'hui.');
+  },
+  // Changer l'ordre du rayon
+  ranger: function () { S.ranger = !S.ranger; rendre(); },
+  monter: function (v) { pasDe(v, -1); },
+  descendre: function (v) { pasDe(v, 1); },
+  // Commande
+  chercher: function () { S.feuille = {type: 'ajout', pour: 'commande'}; feuilleAjout(); },
+  ligne: function (v) {
+    var l = ligneDe(S.cid, v, true);
+    if (S.feuille && S.feuille.pour && !l.q) { l.q = colis(v); garderReste(); }
+    ouvre({type: 'ligne', ref: v});
+  },
+  plus: function (v) {
+    var l = ligneDe(S.cid, v, true);
+    l.q += colis(v);
+    garderCmd(S.cid);
+    rendre();
+    if (!l.pu) { ouvre({type: 'ligne', ref: v}); $('#l-p').focus(); }
+  },
+  moins: function (v) { var l = ligneDe(S.cid, v, true); l.q = Math.max(0, l.q - colis(v)); garderCmd(S.cid); rendre(); },
+  bouger: function (v) {
+    var i = $('#' + v.slice(0, 3));
+    i.value = Math.max(0, (parseInt(i.value, 10) || 0) + (v.slice(3) === '+' ? 1 : -1));
+    lireLigne(i.id, i.value);
+    accorder();
+  },
+  pct: function (v) { ligneDe(S.cid, S.feuille.ref, true).pct = v * 10; garderReste(); feuilleLigne(); },
+  offre: function (v) {
+    S.feuille.autre = v === 'autre';
+    if (v !== 'autre') { ligneDe(S.cid, S.feuille.ref, true).offre = v ? v.split('+').map(Number) : null; }
+    garderReste();
+    feuilleLigne();
+  },
+  partout: function () {
+    var l = ligneDe(S.cid, S.feuille.ref, true), t = lignesDe(S.cid);
+    t.forEach(function (x) { x.pct = l.pct; x.offre = l.offre; });
+    garderReste();
+    toast(remiseDite(l) + ' sur ' + pl(t.length, 'produit', 'produits') + '.');
+  },
+  oter: function () { ligneDe(S.cid, S.feuille.ref, true).q = 0; retour(); },
+  pied: function () { var d = brouillonDe(S.cid); d.pied = !d.pied; S.cmd[S.cid] = d; garderReste(); rendre(); },
+  relire: function () { ouvre({type: 'relire'}); },
+  bon: function (v) { S.feuille = {type: 'bon', id: v}; feuilleBon(); },
+  commander: function () {
+    var b = bonDe(S.cid), t = calculer(b), m = val('mails').split(/[,;\s]+/).filter(Boolean), o;
+    var sansPrix = b.lignes.filter(function (l) { return !l.pu; }), faux = m.filter(function (a) { return !/^[^@\s,;<>"]+@[^@\s,;<>"]+\.[^@\s.,;<>"]{2,}$/.test(a) || !/^[!-~]+$/.test(a); });
+    var x = sansPrix.length ? 'Il manque le prix de : ' + sansPrix.map(function (l) { return l.nom; }).join(', ') + '.' : !m.length ? 'Indiquez l\'adresse mail qui reçoit le bon.' : faux.length ? 'Adresse mail non valide : ' + faux[0] : '';
+    if (x) { $('#err').textContent = x; if (!sansPrix.length) { $('#mails').focus(); } return; }
+    S.mails = m.join(', ');
+    o = saisir(S.cid, 'commande', {lignes: b.lignes, pieds: b.pieds, rem: b.rem, rep: b.rep, mails: m, avant: t.avant, apres: t.apres});
+    delete S.cmd[S.cid];
+    garderReste();
+    retour();
+    toast('Bon ' + numBon(o) + ' enregistré, il part à ' + S.mails + '.', o.id);
+  },
+  // Un bon refusé revient tel quel ; un bon déjà parti, seulement ses quantités, au tarif d'aujourd'hui
+  reprendre: function (v) {
+    var o = S.ops.filter(function (x) { return x.id === v && x.refus; })[0], b = o || fiche(S.cid).bons.filter(function (x) { return x.id === v; })[0], cid = o ? o.c : S.cid;
+    if (!parId[cid]) { toast('Ce client n\'est plus dans l\'app Ventes.'); return; }
+    if (lignesDe(cid).length) { toast('Une commande est déjà en cours chez ce client : envoyez-la ou videz-la d\'abord.'); return; }
+    if (o) { remettre(o); S.ops = S.ops.filter(function (x) { return x.id !== v; }); garderOps(); } else {
+      b.lignes.forEach(function (x) { ligneDe(cid, x.ref, true).q = x.q; if (!ligneDe(cid, x.ref).pu) { ligneDe(cid, x.ref).pu = x.pu; } });
+    }
+    garderReste();
+    S.cid = cid;
+    S.onglet = 'commande';
+    fermer();
+    rendre('haut');
+  },
   reps: function () {
     var r = {};
     S.paq.clients.forEach(function (c) { if (c.rep) { r[c.rep] = (r[c.rep] || 0) + 1; } });
@@ -719,26 +1205,21 @@ var ACTIONS = {
   debut: function () {
     if (S.visite && parId[S.visite.c]) { toast('Une visite est déjà en cours chez ' + parId[S.visite.c].nom + '.'); S.cid = S.visite.c; rendre(); return; }
     S.visite = {c: S.cid, t: heure(), u: instant(), faits: []};
-    if (!S.tour.some(function (x) { return x.id === S.cid; })) { S.tour.push({id: S.cid, fait: false}); }
-    S.onglet = 'voir';
+    S.onglet = 'essentiel';
     garderReste();
     rendre('haut');
   },
   fin: function () { S.feuille = {type: 'fin'}; feuilleFin(); },
   cloturer: function () {
-    var t = val('txt'), r = resume(), s = val('suivi');
-    saisir(S.cid, 'note', {type: 'visite', txt: [t, r].filter(Boolean).join('\n\n') || 'Visite faite.', suivi: s});
-    ACTIONS.abandon();
-    toast('Visite enregistrée.');
-  },
-  abandon: function () {
-    S.tour.forEach(function (x) { if (x.id === S.cid) { x.fait = true; } });
+    saisir(S.cid, 'visite', {debut: S.visite.t, txt: [val('txt'), resume()].filter(Boolean).join('\n\n'), suivi: val('suivi')});
     S.visite = null;
     delete S.brouillon[S.cid];
     garderReste();
     fermer();
     rendre();
+    toast('Visite enregistrée.' + (lignesDe(S.cid).length ? ' La commande reste à envoyer.' : ''));
   },
+  abandon: function () { S.visite = null; garderReste(); fermer(); rendre(); toast('Visite non gardée.'); },
   cuvee: function (v) { S.feuille = {type: 'cuvee', ref: v, toutes: false}; feuilleCuvee(); },
   toutes: function () { S.feuille.toutes = !S.feuille.toutes; feuilleCuvee(); },
   etat: function (v) {
@@ -755,13 +1236,13 @@ var ACTIONS = {
   par: function (v) { changerEtat(S.feuille.ref, 'chg', v); rendre(); feuilleCuvee(); },
   echange: function (v) { var o = saisir(S.cid, 'echange', {ref: S.feuille.ref, par: v}); fermer(); rendre(); toast('Échange noté : ' + cuvee(v)[0], o.id); },
   retirer: function () { var o = saisir(S.cid, 'retrait', {ref: S.feuille.ref}); fermer(); rendre(); toast('Retirée : ' + cuvee(o.ref)[0], o.id); },
-  ajouter: function () { S.feuille = {type: 'ajout'}; feuille('Ajouter une cuvée', '<input id="qa" type="search" aria-label="Chercher une cuvée" placeholder="Nom, domaine ou référence" autocomplete="off" autocorrect="off"><div id="la">' + ajoutListe('') + '</div>'); },
+  ajouter: function () { S.feuille = {type: 'ajout'}; feuilleAjout(); },
   ajout: function (v) { var o = saisir(S.cid, 'ajout', {ref: v}); rendre(); $('#la').innerHTML = ajoutListe(val('qa')); toast('En rayon : ' + cuvee(v)[0], o.id); },
   coul: function (v) { S.coul = S.coul === v ? '' : v; rendre(); },
   note: function () { S.feuille = {type: 'note'}; feuilleNote(); },
   type: function (v, b) { S.feuille.type = v; choisir(b); },
   role: function (v, b) { S.feuille.role = v; choisir(b); },
-  dans: function (v) { $('#suivi').value = dans(+v); },
+  dans: function (v) { $('#suivi').value = S.feuille.suivi = dans(+v); },
   noter: function () {
     var t = val('txt');
     if (!t) { $('#txt').focus(); return; }
@@ -792,7 +1273,7 @@ var ACTIONS = {
   // La même saisie, refaite maintenant : elle passe devant ce qui a été modifié entre-temps
   renvoyer: function (v) {
     var o = S.ops.filter(function (x) { return x.id === v; })[0], n = {};
-    Object.keys(o).forEach(function (k) { if (!/^(id|t|u|n|c|k|code|parti|refus|avant)$/.test(k)) { n[k] = o[k]; } });
+    Object.keys(o).forEach(function (k) { if (!/^(id|t|u|n|c|k|code|parti|refus|prec)$/.test(k)) { n[k] = o[k]; } });
     if (!parId[o.c]) { toast('Ce client n\'est plus dans l\'app Ventes : recopiez la saisie sur sa nouvelle fiche.'); return; }
     S.ops = S.ops.filter(function (x) { return x.id !== v; });
     saisir(o.c, o.k, n);
@@ -800,8 +1281,8 @@ var ACTIONS = {
     rendre();
   },
   sync: function () { synchroniser().then(function () { if (S.feuille && S.feuille.type === 'envois') { feuilleEnvois(); } else { rendre(); } }); if (S.feuille) { feuilleEnvois(); } },
-  annuler: function (v) { $('#toast').className = ''; annuler(v); if (S.feuille && S.feuille.type === 'cuvee') { feuilleCuvee(); } },
-  fermer: fermer,
+  annuler: function (v) { $('#toast').className = ''; annuler(v); if (S.feuille && FEUILLES[S.feuille.type]) { FEUILLES[S.feuille.type](); } },
+  fermer: retour,
   ici: function () { S.ici = true; rendre(); },
   installer: function () {
     essayer(function () { return garder('cle', S.cle).then(function () { rendre(); }); });
@@ -845,21 +1326,26 @@ document.addEventListener('click', function (ev) {
   while (b && b !== document && !(b.getAttribute && b.getAttribute('data-a'))) { b = b.parentNode; }
   if (!b || b === document) { return; }
   var a = b.getAttribute('data-a');
-  if (a === 'fermer-fond') { if (ev.target === b && !/^(note|fin|contact)$/.test((S.feuille || {}).type || '')) { fermer(); } return; }
+  if (a === 'fermer-fond') { if (ev.target === b && !/^(note|fin|contact|relire|ligne|jours)$/.test((S.feuille || {}).type || '')) { retour(); } return; }
   if (ACTIONS[a]) { ACTIONS[a](b.getAttribute('data-v'), b); }
 });
 document.addEventListener('input', function (ev) {
   var i = ev.target.id, v = ev.target.value;
   if (i === 'q') { S.q = v; $('#liste').innerHTML = listeHtml(); }
   if (i === 'qt') { S.qt = v; var f = fiche(S.cid); $('#prix').innerHTML = prixHtml(f, f.c, S.paq.grilles[f.c.grille]); }
-  if (i === 'qa') { $('#la').innerHTML = ajoutListe(v); }
+  if (i === 'qa') { S.feuille.q = v; $('#la').innerHTML = ajoutListe(v); }
+  if (/^l-/.test(i)) { lireLigne(i, v); }
+  if (i === 'suivi' || i === 'mails') { S.feuille[i] = v; }
+  if (i === 'mails') { $('#err').textContent = ''; }
+  if (i === 'rem') { S.cmd[S.cid].rem = v; clearTimeout(garderReste.m); garderReste.m = setTimeout(garderReste, 400); }
   // Un texte commencé n'est jamais perdu, même si l'iPad s'éteint
   if (i === 'txt') { S.brouillon[S.cid] = v; clearTimeout(garderReste.m); garderReste.m = setTimeout(garderReste, 400); }
 });
 
 document.addEventListener('keydown', function (ev) {
   var b = ev.target, l, i;
-  if (ev.key === 'Escape' && $('#feuille .fond')) { fermer(); return; }
+  if (ev.key === 'Escape' && glisse) { poserCuvee(false); return; }
+  if (ev.key === 'Escape' && $('#feuille .fond')) { retour(); return; }
   if (!/^Arrow(Left|Right)$/.test(ev.key) || !b.getAttribute || b.getAttribute('role') !== 'tab') { return; }
   l = b.parentNode.children;
   i = (Array.prototype.indexOf.call(l, b) + (ev.key === 'ArrowRight' ? 1 : l.length - 1)) % l.length;
@@ -867,6 +1353,7 @@ document.addEventListener('keydown', function (ev) {
   l[i].focus();
   l[i].click();
 });
+document.addEventListener('focusout', function (ev) { if (/^l-[cb]$/.test(ev.target.id) && S.feuille && S.feuille.type === 'ligne') { accorder(); } });
 document.addEventListener('focusin', function (ev) {
   if ($('#feuille .fond') && $('#app').contains(ev.target)) { $('#titre').focus(); }
 });
@@ -874,7 +1361,7 @@ document.addEventListener('focusin', function (ev) {
 // ── Départ ──
 window.addEventListener('online', synchroniser);
 window.addEventListener('offline', function () { S.reseau = 'hors'; etatReseau(); });
-document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { S.mesure = false; synchroniser(); } else { garderReste(); } });
+document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { S.mesure = false; if (S.paq && S.hui !== jour()) { S.hui = jour(); S.j = 0; rendre(true); } synchroniser(); } else { garderReste(); } });
 // App ouverte et réseau présent : un échange toutes les 45 secondes (sans nouveauté, presque rien ne passe)
 setInterval(function () { if (document.visibilityState === 'visible') { synchroniser(); } }, 45000);
 // « ready » : tous les fichiers de l'app sont gardés, elle s'ouvrira sans réseau
@@ -896,6 +1383,9 @@ Promise.all([lire('cle'), lire('paquet'), lire('ops'), lire('reste')]).then(func
   S.rep = x.rep || '';
   S.dernier = x.dernier || '';
   S.brouillon = x.brouillon || {};
+  S.cmd = x.cmd || {};
+  S.mails = x.mails || '';
+  S.hui = jour();
   if (r[1]) { S.etag = r[1].etag; poser(r[1].p); }
   if (S.visite && parId[S.visite.c]) { S.cid = S.visite.c; }
   rendre();
