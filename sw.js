@@ -2,8 +2,8 @@
    outils/visites_installer.py écrit ici la version et l'empreinte de chaque fichier. À déposer en dernier : tant qu'un fichier ne
    correspond pas, l'iPad garde l'ancienne app entière et réessaie plus tard. */
 'use strict';
-var VERSION = 'visites-8cad95e073cc';
-var FICHIERS = {'./': 'sha256-/7NGlmlX7jaQezWl2X7vBTh7noYeeqBMiXnLZXKEiJ4=', 'index.html': 'sha256-/7NGlmlX7jaQezWl2X7vBTh7noYeeqBMiXnLZXKEiJ4=', 'style.css': 'sha256-fgI4yORo112odl+WB7P92cDsm6csvBeXqng9ir9m1mM=', 'app.js': 'sha256-GGmXmkgVDmnaUSQaviSbQoO6mBmi8lImFHFY3KMYoF0=', 'manifest.json': 'sha256-aHeCJA60bfR7k4mVPERpXg68XxuMmkMv43vbUwK1liM=', 'icone-180.png': 'sha256-UiPiExUg5BGWzNzm2YkbaiQu28FAL0dKNtZIZbsYbsw=', 'icone-192.png': 'sha256-oi+LmNA2pExrietTohYV+ZpBIr+UkwaXLfmrbyUhvZQ='};
+var VERSION = 'visites-d9e2ec0f963b';
+var FICHIERS = {'./': 'sha256-/7NGlmlX7jaQezWl2X7vBTh7noYeeqBMiXnLZXKEiJ4=', 'index.html': 'sha256-/7NGlmlX7jaQezWl2X7vBTh7noYeeqBMiXnLZXKEiJ4=', 'style.css': 'sha256-fgI4yORo112odl+WB7P92cDsm6csvBeXqng9ir9m1mM=', 'app.js': 'sha256-T3xDYojyfshjzb+YoHM8Sfx5OEUPtiaDT7Mx/TlPiaY=', 'manifest.json': 'sha256-aHeCJA60bfR7k4mVPERpXg68XxuMmkMv43vbUwK1liM=', 'icone-180.png': 'sha256-UiPiExUg5BGWzNzm2YkbaiQu28FAL0dKNtZIZbsYbsw=', 'icone-192.png': 'sha256-oi+LmNA2pExrietTohYV+ZpBIr+UkwaXLfmrbyUhvZQ='};
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(VERSION).then(function (c) {
     return Promise.all(Object.keys(FICHIERS).map(function (f) {

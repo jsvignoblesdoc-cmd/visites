@@ -223,10 +223,16 @@ function envoyer() {
   });
 }
 function recevoir() {
-  return appel('paquet.bin?ref=fiches-' + S.cle.boite).then(function (r) {
+  return appel('paquet.txt?ref=fiches-' + S.cle.boite).then(function (r) {
     if (r.status !== 200) { return null; }
     var tag = r.headers.get('ETag') || '';
-    return r.arrayBuffer().then(function (b) { return dechiffrer(b).catch(function () { throw new Error('cle'); }); }).then(function (p) {
+    return r.text().then(function (t) {
+      return Promise.resolve().then(function () {
+        var b = atob(t), a = new Uint8Array(b.length);
+        for (var i = 0; i < b.length; i++) { a[i] = b.charCodeAt(i); }
+        return dechiffrer(a);
+      }).catch(function () { throw new Error('cle'); });
+    }).then(function (p) {
       if (p.format !== FORMAT) { throw new Error('format'); }
       // Gardé d'abord, montré ensuite : une coupure ici laisse l'ancien paquet entier
       return garder('paquet', {p: p, etag: tag}).then(function () { S.etag = tag; poser(p); return garderOps(); }).then(function () { rendre(true); });
