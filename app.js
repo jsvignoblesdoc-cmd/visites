@@ -590,12 +590,12 @@ function ficheHtml() {
   var f = fiche(S.cid), c = f.c, v = S.visite && S.visite.c === c.id, n = lignesDe(c.id).length;
   var h = '<div class="ft"><button class="retour" data-a="retour" aria-label="Retour à la liste">‹</button><div><h1>' + e(c.nom) + '</h1><p>' +
     e([ville(c), c.type, c.sit].filter(Boolean).join(' · ')) + '</p><button class="jv" data-a="jours">' + (f.jours.length ? 'Visite : ' + enMots(f.jours) : 'Jour de visite à choisir') + ' ▾</button></div>' +
-    (v ? '' : '<button class="bt fort" data-a="debut">Démarrer la visite</button>') + '</div>';
+    (S.onglet === 'commande' ? '' : '<button class="bt fin" data-a="onglet" data-v="commande">Commander</button>') + (v ? '' : '<button class="bt fort" data-a="debut">Démarrer la visite</button>') + '</div>';
   h += '<div class="menu" role="tablist" aria-label="Fiche du client">' + [['essentiel', 'L\'essentiel'], ['rayon', 'Rayon'], ['commande', 'Commande' + (n ? ' <span class="nbre">' + n + '</span>' : '')],
     ['histo', 'Historique'], ['infos', 'Infos']].map(function (x) { return onglet('onglet', x[0], x[1], S.onglet === x[0], 'corps'); }).join('') +
     '</div><div class="defile" id="corps" role="tabpanel" aria-labelledby="o-' + S.onglet + '"><div class="corps">' + ONGLETS[S.onglet](f, c) + '</div></div>';
   // Une seule barre en bas : celle de la commande sur son onglet, celle de la visite ailleurs
-  if (S.onglet === 'commande' && n) { return h + '<div class="visite" id="total">' + totalHtml(c.id) + '</div>'; }
+  if (S.onglet === 'commande') { return h + '<div class="visite" id="total">' + totalHtml(c.id) + '</div>'; }
   if (v) {
     h += '<div class="visite"><span><b>Visite en cours</b><small>depuis ' + e((S.visite.t.slice(0, 10) === jour() ? '' : 'le ' + dmy(S.visite.t).slice(0, 5) + ' à ') + hm(S.visite.t)) + '</small></span>' +
       '<button class="bt fort" data-a="fin">Terminer la visite</button></div>';
@@ -604,7 +604,8 @@ function ficheHtml() {
 }
 function totalHtml(cid) {
   var b = bonDe(cid), t = calculer(b);
-  return '<span><b>' + montant(t.apres) + ' HT</b><small>' + pl(b.lignes.length, 'produit', 'produits') + (t.apres !== t.avant ? ', au lieu de ' + montant(t.avant) : '') + '</small></span><button class="bt fort" data-a="relire">Relire le bon</button>';
+  if (!b.lignes.length) { return '<span><b>Bon de commande</b><small>Touchez + à droite d\'un produit pour commencer</small></span><button class="bt fort" disabled>Relire et envoyer le PDF</button>'; }
+  return '<span><b>' + montant(t.apres) + ' HT</b><small>' + pl(b.lignes.length, 'produit', 'produits') + (t.apres !== t.avant ? ', au lieu de ' + montant(t.avant) : '') + '</small></span><button class="bt fort" data-a="relire">Relire et envoyer le PDF</button>';
 }
 function puce(n, t, d, m, bouton) {
   return '<div class="pt-l">' + (n ? '<i class="' + n + '" role="img" aria-label="' + {u: 'urgent', w: 'à surveiller', g: 'bon signe'}[n] + '"></i>' : '') + '<div><b>' + t + '</b>' + (d ? '<p>' + d + '</p>' : '') + '</div>' +
@@ -1005,7 +1006,7 @@ function feuilleRelire() {
   feuille('Relire avant l\'envoi', papier(b, t, true) + '<p class="petit">Touchez un produit pour le corriger.</p><label for="rem">Remarque sur le bon (facultatif)</label><textarea id="rem" style="min-height:70px" placeholder="Livraison, horaires, référence du magasin">' + e(b.rem) + '</textarea>' +
     '<label for="mails">Envoyer le PDF à</label><input id="mails" type="email" multiple autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="commandes@exemple.fr" value="' + e(x.mails) + '" aria-describedby="err">' +
     '<p class="petit">Plusieurs adresses : séparez-les par une virgule.' + (S.paq.mail === false ? ' <span class="att">L\'envoi par mail n\'est pas encore réglé dans l\'app Ventes : le bon y sera gardé, et partira dès que ce sera fait.</span>' : '') + '</p>' +
-    '<p class="erreur" id="err" role="alert"></p><div class="duo"><button class="bt fin" data-a="fermer">' + (x.retour ? 'Retour' : 'Continuer la saisie') + '</button><button class="bt fort" data-a="commander">Envoyer le bon</button></div>', 'large');
+    '<p class="erreur" id="err" role="alert"></p><div class="duo"><button class="bt fin" data-a="fermer">' + (x.retour ? 'Retour' : 'Continuer la saisie') + '</button><button class="bt fort" data-a="commander">Envoyer le PDF</button></div>', 'large');
 }
 function feuilleBon() {
   var b = fiche(S.cid).bons.filter(function (x) { return x.id === S.feuille.id; })[0];
