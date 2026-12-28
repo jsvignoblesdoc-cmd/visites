@@ -9,7 +9,7 @@
 if (window.top !== window.self) { return; }
 
 var API = 'https://api.github.com/repos/', FORMAT = 1;
-var VERSION = 'visites-8ba08224d96c';    // écrit par outils/visites_installer.py, comme dans sw.js
+var VERSION = 'visites-93b954d41266';    // écrit par outils/visites_installer.py, comme dans sw.js
 var ETATS = {ok: 'OK', chg: 'À changer', rup: 'Rupture', rentrer: 'À rentrer'};
 var SUIVANT = {ok: 'chg', chg: 'rup', rup: 'rentrer', rentrer: 'ok'};
 var AVIS = {tourne: 'tourne bien', surveiller: 'à surveiller', progres: 'en progrès', faible: 'ne tourne pas', tot: 'trop tôt pour juger',
@@ -428,6 +428,14 @@ function prix(c, ref) {
   if (!p) { return null; }
   var i = new Date(instant()).getFullYear() - S.paq.jour_an;
   return {an: p[i > 0 ? 1 : 0], plus: i > 0 ? null : p[1]};
+}
+// Ce qui se vend par mois ici, dans sa couleur : les deux seuils viennent de l'app Ventes (analyse_articles.ROT_BAS, ROT_HAUT)
+function teinte(q) { var s = S.paq.seuils; return !s || !q ? '' : q <= s[0] ? ' r-bas' : q >= s[1] ? ' r-haut' : ' r-moy'; }
+function rotation(q, dit) { return '<span class="rot' + teinte(q) + '">' + (q ? nombre(q, q < 10 && q % 1 ? 1 : 0) + '<small>' + dit + '</small>' : '') + '</span>'; }
+function rotationDite(q, dit) { return q ? '<b class="' + teinte(q).trim() + '">' + nombre(q, q < 10 && q % 1 ? 1 : 0) + dit + '</b>' : ''; }
+function cleRotation(f) {
+  var s = S.paq.seuils;
+  return !s || !f.rayon.some(function (x) { return f.c.rot[cle(x.ref)]; }) ? '' : '<p class="petit cle">Ventes par mois : <b class="r-bas">' + s[0] + ' ou moins</b> · <b class="r-moy">' + (s[0] + 1) + ' à ' + (s[1] - 1) + '</b> · <b class="r-haut">' + s[1] + ' ou plus</b></p>';
 }
 // Par quoi remplacer : la liste faite par l'app Ventes pour cette cuvée, moins ce qui est entré en rayon depuis.
 // null : cuvée ajoutée hors ligne, sa liste viendra au prochain échange. « toutes » : le reste du catalogue disponible.
@@ -852,14 +860,14 @@ var ONGLETS = {
           '<span class="poignee" aria-hidden="true"><i></i><i></i><i></i></span></div>';
       });
     }
-    return '<div class="barre deux"><button class="bt fin" data-a="ajouter">Ajouter une cuvée</button><button class="bt fin" data-a="ranger">Changer l\'ordre</button></div>' + filtreRayon(f) + parRayon(f, function (x) {
+    return '<div class="barre deux"><button class="bt fin" data-a="ajouter">Ajouter une cuvée</button><button class="bt fin" data-a="ranger">Changer l\'ordre</button></div>' + filtreRayon(f) + cleRotation(f) + parRayon(f, function (x) {
       var p = prix(c, x.ref), q = c.rot[cle(x.ref)], s = [];
       if (x.etat === 'chg' && x.par) { s.push('par ' + nom(x.par)); }
       if (p && p.an) { s.push(euros(p.an, 2)); }
       if (avisDit(c, x.ref)) { s.push(avisDit(c, x.ref)); }
       if (x.note) { s.push(e(x.note)); }
       return '<div class="rl"><button class="nom" data-a="cuvee" data-v="' + e(x.ref) + '">' + nom(x.ref) + '<small>' + (s.join(' · ') || '\u00a0') + '</small></button>' +
-        '<span class="rot">' + (q ? nombre(q, q < 10 && q % 1 ? 1 : 0) + '<small>par mois</small>' : '') + '</span>' +
+        rotation(q, 'par mois') +
         '<button class="pil ' + x.etat + (x.auto ? ' auto' : '') + '" data-a="etat" data-v="' + e(x.ref) + '" aria-label="' + e(cuvee(x.ref)[0] + ' : ' + (x.auto && x.etat === 'ok' ? 'à vérifier' : ETATS[x.etat]) + ', toucher pour changer') + '">' + (x.auto && x.etat === 'ok' ? 'À vérifier' : ETATS[x.etat]) + '</button></div>';
     });
   },
@@ -874,7 +882,7 @@ var ONGLETS = {
     if (l.length && p.length) {
       h += '<div class="ct"><div><b>' + e(p.map(function (x) { return x.dit + ' : ' + pourcent(x.pct / 100); }).join(', ')) + '</b><small>Prévu dans son accord ' + jour().slice(0, 4) + '</small></div><button class="bt fin" data-a="pied" aria-pressed="' + !!d.pied + '">' + (d.pied ? 'Retirer' : 'Appliquer') + '</button></div>';
     }
-    return h + filtreRayon(f) + (f.rayon.length ? parRayon(f, function (x) { return ligneCmd(c, x.ref, x); }) : '<p class="rien">Aucune cuvée notée en rayon chez ce client.</p>');
+    return h + filtreRayon(f) + cleRotation(f) + (f.rayon.length ? parRayon(f, function (x) { return ligneCmd(c, x.ref, x); }) : '<p class="rien">Aucune cuvée notée en rayon chez ce client.</p>');
   },
   ventes: function (f, c) { return Vt.client(c.id); },
   histo: function (f) {
@@ -931,7 +939,7 @@ function ligneCmd(c, ref, x) {
   if (x && x.etat !== 'ok') { s.push('<span class="att">' + {chg: 'à changer', rup: 'rupture en rayon', rentrer: 'à rentrer'}[x.etat] + '</span>'); }
   if (v[8]) { s.push('<span class="neg">' + e(v[8]) + '</span>'); }
   return '<div class="rl' + (q ? ' pris' : '') + '"><button class="nom" data-a="ligne" data-v="' + r + '">' + nom(ref) + '<small>' + s.join(' · ') + '</small>' + (k ? '<small class="cons' + (k.l.length || k.rien ? ' att' : '') + '">' + conseilDit(k) + '</small>' : '') + '</button>' +
-    '<span class="rot">' + (m ? nombre(m, m < 10 && m % 1 ? 1 : 0) + '<small>' + (estBib(ref) ? 'BIB' : 'bt') + '/mois</small>' : '') + '</span><div class="pas">' +
+    rotation(m, (estBib(ref) ? 'BIB' : 'bt') + '/mois') + '<div class="pas">' +
     '<button data-a="moins" data-v="' + r + '" aria-label="Moins : ' + t + '"' + (q ? '' : ' disabled') + '>−</button><b>' + (q % n ? q : q / n) + '<small>' + (n === 1 ? (estBib(ref) ? 'BIB' : q > 1 ? 'unités' : 'unité') : q % n ? 'bouteilles' : q / n > 1 ? 'cartons' : 'carton') + '</small></b>' +
     '<button data-a="plus" data-v="' + r + '" aria-label="Plus : ' + t + '"' + (v[7] === 'a' && !q ? ' disabled' : '') + '>+</button></div></div>';
 }
@@ -1091,7 +1099,7 @@ function feuilleCuvee() {
   var f = fiche(S.cid), ref = S.feuille.ref, x = f.rayon.filter(function (r) { return cle(r.ref) === cle(ref); })[0];
   if (!x) { fermer(); return; }
   var v = cuvee(x.ref), q = f.c.rot[cle(x.ref)], l = remplacantes(f, x, S.feuille.toutes);
-  var h = '<p style="color:var(--texte-2)">' + [e(v[4]), e(v[3]), vaut(f.c, x.ref) ? euros(vaut(f.c, x.ref), 2) + ' HT' : '', q ? nombre(q, 1) + ' par mois ici' : '',
+  var h = '<p style="color:var(--texte-2)">' + [e(v[4]), e(v[3]), vaut(f.c, x.ref) ? euros(vaut(f.c, x.ref), 2) + ' HT' : '', rotationDite(q, ' par mois ici'),
     AVIS[f.c.avis[cle(x.ref)]] || ''].filter(Boolean).join(' · ') + '</p>' + (v[8] ? '<p class="neg">' + e(v[8]) + '</p>' : '') +
     '<h3>État en rayon</h3><div class="etats">' + Object.keys(ETATS).map(function (k) {
       return '<button class="pil ' + k + (x.etat === k ? ' on' : '') + '" data-a="mettre" data-v="' + k + '" aria-pressed="' + (x.etat === k) + '">' + ETATS[k] + '</button>';
@@ -1110,12 +1118,15 @@ function feuilleCuvee() {
 function ajoutListe(q) {
   var f = fiche(S.cid), la = {};
   f.rayon.forEach(function (x) { la[cle(x.ref)] = 1; });
+  // Cuvée faite pour un autre client : seulement si l'on tape son nom à elle ou son code (ruptures.RESERVEES)
+  function seule(r) { var m = (S.paq.reservees || {})[cle(r)]; return m && f.c.chez.indexOf(cle(r)) < 0 && !la[cle(r)] ? m : ''; }
   return Object.keys(S.paq.cuvees).filter(function (r) {
-    var v = S.paq.cuvees[r];
+    var v = S.paq.cuvees[r], m = seule(r);
+    if (m && sans(q).indexOf(m) < 0 && cle(q) !== cle(r)) { return false; }
     return v[7] !== 'a' && (S.feuille.pour || !la[cle(r)]) && (!q || trouve(q, v[0] + ' ' + v[3] + ' ' + v[4] + ' ' + r));
   }).sort(function (a, b) { return (S.paq.cuvees[a][6] || 999) - (S.paq.cuvees[b][6] || 999); }).slice(0, 40).map(function (r) {
     var v = S.paq.cuvees[r];
-    return '<div class="ct"><div><b>' + nom(r) + '</b><small>' + e([v[4], v[3], v[8]].filter(Boolean).join(' · ')) + (S.feuille.pour && lignesDe(S.cid).some(function (x) { return cle(x.ref) === cle(r); }) ? ' · <span class="pos">dans la commande</span>' : '') + '</small></div><button class="bt fin" data-a="' + (S.feuille.pour ? 'ligne' : 'ajout') + '" data-v="' + e(r) + '">' + (S.feuille.pour ? 'Commander' : 'Ajouter') + '</button></div>';
+    return '<div class="ct"><div><b>' + nom(r) + '</b><small>' + e([seule(r) ? 'Réservée à un autre client' : '', v[4], v[3], v[8]].filter(Boolean).join(' · ')) + (S.feuille.pour && lignesDe(S.cid).some(function (x) { return cle(x.ref) === cle(r); }) ? ' · <span class="pos">dans la commande</span>' : '') + '</small></div><button class="bt fin" data-a="' + (S.feuille.pour ? 'ligne' : 'ajout') + '" data-v="' + e(r) + '">' + (S.feuille.pour ? 'Commander' : 'Ajouter') + '</button></div>';
   }).join('') || '<p class="rien">Aucune cuvée trouvée.</p>';
 }
 function feuilleAjout() {
@@ -1281,7 +1292,7 @@ function lireOffres(id, v) {
 // Dans la fenêtre d'un produit : ce qu'il vend ici, et par quoi le remplacer
 function tourneDit(ref) {
   var f = fiche(S.cid), x = f.rayon.filter(function (r) { return cle(r.ref) === cle(ref); })[0], m = f.c.rot[cle(ref)], k = conseil(f, x);
-  var s = [m ? nombre(m, 1) + (estBib(ref) ? ' BIB' : ' bt') + ' par mois ici' : '', avisDit(f.c, ref)].filter(Boolean).join(' · ');
+  var s = [rotationDite(m, (estBib(ref) ? ' BIB' : ' bt') + ' par mois ici'), avisDit(f.c, ref)].filter(Boolean).join(' · ');
   return (s ? '<p>' + s + '</p>' : '') + (!k ? '' : k.l.length ? '<h3>' + k.t + '</h3>' + k.l.map(function (r) {
     var w = cuvee(r);
     return '<div class="ct"><div><b>' + nom(r) + '</b><small>' + e([w[4], w[3], compare(f.c, r, ref)].filter(Boolean).join(' · ')) + '</small></div><button class="bt fin" data-a="plutot" data-v="' + e(r) + '" aria-label="Commander ' + e(w[0]) + ' à la place">Commander à la place</button></div>';

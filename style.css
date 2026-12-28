@@ -141,7 +141,10 @@ a.bt.fort { color: #fff; }
 .rl .nom { flex: 1; min-width: 0; min-height: 58px; padding: 9px 10px 9px 0; border-radius: 0; }
 .rl .nom small { display: block; font-size: 13px; color: var(--texte-2); }
 .rl .rot { flex: none; width: 74px; text-align: right; font-size: 15px; color: var(--texte-2); padding-right: 14px; }
-.rl .rot small { display: block; font-size: 12px; color: var(--texte-3); }
+.rl .rot small { display: block; font-size: 12px; font-weight: 400; color: var(--texte-3); }
+/* Les couleurs des rotations, celles du thème sombre de l'app Ventes (assets/design_system.css) */
+.r-bas, .rl .r-bas { color: #ff6a5f; font-weight: 600; } .r-moy, .rl .r-moy { color: #ffb04d; font-weight: 600; } .r-haut, .rl .r-haut { color: #6fd6a8; font-weight: 600; }
+.cle { margin: 10px 2px 0; }
 .pil { flex: none; width: 104px; min-height: 44px; border-radius: 22px; text-align: center; font-size: 14px; font-weight: 600; border: 1px solid var(--trait); color: var(--texte-2); }
 .pil.ok { color: var(--bon); border-color: rgba(111,214,168,.35); }
 .pil.auto { border-style: dashed; }
