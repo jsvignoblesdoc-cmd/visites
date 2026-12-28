@@ -31,9 +31,38 @@ a { color: inherit; }
   border: 1px solid var(--c, var(--texte-3)); vertical-align: 1px; }
 .nb { white-space: nowrap; }
 
+/* ── Le menu : celui de l'app Ventes en ligne ── */
+.nav { flex: none; width: 254px; display: flex; flex-direction: column; background: var(--panneau); border-right: 1px solid var(--trait); }
+.nav-d { flex: 1; min-height: 0; padding: 0 10px 8px; }
+.nav h2 { margin: 16px 0 5px; padding: 0 10px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #b3a79b; }
+.nav svg { flex: none; width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.nav-d button { position: relative; display: flex; align-items: center; width: 100%; min-height: 45px; margin-bottom: 1px; padding: 0 9px; border-radius: 9px; font-size: 14.5px; color: #e6ddd2; }
+.nav-d button:active, .nav-m:active { background: rgba(240,214,190,.06); }
+.nav-d .on { background: rgba(196,64,106,.24); color: #fde3ea; font-weight: 600; }
+.nav .n { flex: 1; min-width: 0; margin-left: 11px; white-space: nowrap; } .nav .c { display: none; }
+.nav-d em { flex: none; margin-left: 6px; padding: 2px 8px; border-radius: 99px; background: rgba(245,154,170,.16); color: #f8b4c1; font-size: 12px; font-style: normal; font-weight: 600; line-height: 1.4; }
+.nav-d em.or { background: rgba(226,189,115,.16); color: #ecd08f; } .nav-d em.cours { background: rgba(111,214,168,.16); color: var(--bon); }
+.nav-l { display: flex; align-items: center; padding: 18px 14px 4px; } .nav-l img { flex: none; margin-right: 11px; }
+.nav-l b, .nav-l small { display: block; white-space: nowrap; } .nav-l b { font: 600 18px/1.25 Georgia, "Times New Roman", serif; } .nav-l small { font-size: 12px; color: #b3a79b; }
+.nav-m { display: none; }
+.mince { width: 76px; } .mince .nav-l, .mince .n { display: none; }
+.mince .nav-d { padding: 0 5px 8px; }
+.mince h2 { height: 1px; margin: 7px 8px; padding: 0; overflow: hidden; background: var(--trait); color: transparent; }
+.mince .nav-d button, .mince .nav-m { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; min-height: 58px; padding: 5px 0 4px; text-align: center; }
+.mince .c, .mince .nav-m span { display: block; margin-top: 3px; font-size: 12px; line-height: 1.2; white-space: nowrap; }
+.mince .nav-m { flex: none; color: #b3a79b; }
+.mince .nav-d em { position: absolute; top: 2px; right: 3px; margin: 0; padding: 0 6px; background: #55303a; } .mince .nav-d em.or { background: #463829; }
+.mince .nav-d em.cours { top: 7px; right: 16px; width: 10px; height: 10px; padding: 0; overflow: hidden; background: var(--bon); color: transparent; font-size: 1px; }
+.mince .etat { justify-content: center; padding: 0; } .mince .etat i { margin: 0; width: 12px; height: 12px; } .mince .etat span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+/* Ouvert par-dessus l'écran : la place du menu étroit reste prise, rien ne bouge derrière */
+.ecarte { padding-left: 76px; }
+.nav.large { position: absolute; top: 0; bottom: 0; left: 0; z-index: 5; width: 262px; box-shadow: 0 0 40px rgba(0,0,0,.5); animation: menu 200ms var(--ease-out); }
+.voile { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 4; border-radius: 0; background: rgba(10,5,8,.55); animation: voile 200ms var(--ease-out); }
+@keyframes menu { from { transform: translateX(-24px); opacity: 0; } }
+
 /* ── Les deux volets ── */
-#app { height: 100%; display: flex; }
-.gauche { width: 338px; flex: none; display: flex; flex-direction: column; background: var(--panneau); border-right: 1px solid var(--trait-2); }
+#app { position: relative; height: 100%; display: flex; }
+.gauche { width: 308px; flex: none; display: flex; flex-direction: column; background: var(--panneau); border-right: 1px solid var(--trait-2); }
 .droite { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .gauche .defile, .droite .defile { flex: 1; min-height: 0; }
 .tete { padding: 14px 14px 10px; }
@@ -171,6 +200,7 @@ a.bt.fort { color: #fff; }
 @keyframes voile { from { opacity: 0; } }
 @keyframes monte { from { transform: translateY(26px); } }
 @media (prefers-reduced-motion: reduce) {
+  .nav.large, .voile { animation: none; }
   #feuille .entre .pan { animation: none; }
   #toast, #toast.on { -webkit-transform: translate(-50%, 0); transform: translate(-50%, 0); }
   .bt:active, .pil:active { -webkit-transform: none; transform: none; opacity: .7; }
@@ -238,6 +268,7 @@ a.bt.fort { color: #fff; }
 .pas.grand { display: grid; grid-template-columns: 48px 1fr 48px; grid-gap: 6px; } .pas.grand input { text-align: center; font-size: 19px; font-weight: 600; padding: 8px 4px; }
 .pas.grand span { grid-column: 1 / 4; text-align: center; font-size: 14px; color: var(--texte-2); }
 .cote { display: grid; grid-template-columns: 1fr 1fr; grid-gap: 18px; }
+#ouvrir-pdf { margin-top: 10px; } #ouvrir-pdf + .petit { margin: 10px 0 16px; } .ft #vq { flex: none; width: 250px; margin-left: 12px; }
 .petit { font-size: 14px; color: var(--texte-2); margin-top: 6px; }
 .bilan { margin-top: 16px; padding: 12px 14px; border-radius: 12px; background: var(--carte); color: var(--texte-2); } .bilan b { color: var(--texte); font-size: 18px; }
 #feuille .pan.large { max-width: 720px; }
@@ -252,15 +283,10 @@ a.bt.fort { color: #fff; }
 .papier p { margin-top: 12px; white-space: pre-wrap; }
 
 /* ── Visites ou Ventes, et les écrans de ventes (ventes.js) ── */
-.modes { display: flex; padding: 10px 14px 0; }
-.modes button { flex: 1; min-height: 44px; text-align: center; font-weight: 600; color: var(--texte-2); border: 1px solid var(--trait); }
-.modes button:first-child { border-radius: 12px 0 0 12px; border-right: 0; } .modes button:last-child { border-radius: 0 12px 12px 0; }
-.modes .on { background: var(--accent-fort); border-color: var(--accent-fort); color: #fff; }
 .dessus .retour { display: block; }
 .ventes .droite .ft { padding-bottom: 6px; }
 .lg { padding-left: 0; padding-right: 0; } .gauche .lg { padding: 10px 14px; }
 .lg em { font-size: 16px; font-weight: 600; } .cl em small { font-weight: 400; }
-.ventes .gauche .cl[data-a="v-ecran"] { min-height: 58px; padding: 7px 14px; }
 .chiffres.cinq { grid-template-columns: repeat(5, 1fr); } .chiffres.cinq div { padding: 9px 8px; } .chiffres.cinq b { font-size: 16px; }
 .pli h2 small i.pt { display: inline-block; width: 9px; }
 .rgs { margin-top: 0; } .puces .rg { background: var(--carte); }
@@ -294,11 +320,13 @@ select:focus { outline: 0; border-color: var(--accent-clair); }
 
 /* ── iPad debout : un volet à la fois ── */
 @media (max-width: 900px) {
-  .gauche { width: 100%; border: 0; }
+  .gauche { width: auto; flex: 1; min-width: 0; border: 0; }
   .droite { display: none; }
   .fiche .gauche { display: none; }
   .fiche .droite { display: flex; }
   .retour { display: block; }
+  .ventes .retour { display: none; }
+  .dessus .retour { display: block; }
   .trim { grid-template-columns: 1fr 1fr; }
   .chiffres.cinq b { font-size: 18px; }
 }

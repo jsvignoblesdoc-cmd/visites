@@ -483,15 +483,32 @@ function nomPdf(b) {
   return 'Commande ' + m.replace(/\bintermarch[eé](?![a-zà-ÿ])/gi, 'Intermarché').replace(/[^0-9A-Za-zÀ-ÖØ-öø-ÿŒœ&.,()+'-]+/g, ' ').trim() + ' ' + dmy(b.le).replace(/\//g, '-') + '.pdf';
 }
 // La page qui fabrique le PDF (bon.js) reçoit le bon tout calculé, derrière le « # » : rien ne passe par un serveur
-function lienPdf(b) {
+// Ce que pdf.js écrit sur le bon
+function pourPdf(b) {
   var t = calculer(b), tot = [['Total HT avant remise', montant(t.avant)]];
   if (t.net !== t.avant) { tot.push(['Remises sur les produits', montant(t.net - t.avant)]); }
   b.pieds.forEach(function (p, i) { tot.push([p.dit + ' (' + pourcent(p.pct / 100) + ')', montant(-t.pieds[i])]); });
   tot.push(['Total HT après remise', montant(t.apres)]);
-  return 'bon.html#' + encodeURIComponent(JSON.stringify({f: nomPdf(b), n: b.num, j: dmy(b.le), r: b.rep || '', c: b.c.nom, v: b.c.ville || '', k: b.c.code || '', t: tot, m: b.rem || '', l: b.lignes.map(function (l, i) {
+  return {f: nomPdf(b), n: b.num, j: dmy(b.le), r: b.rep || '', c: b.c.nom, v: b.c.ville || '', k: b.c.code || '', t: tot, m: b.rem || '', l: b.lignes.map(function (l, i) {
     var x = t.lignes[i], r = remiseDite(l);
     return [l.ref, l.nom, l.coul || '', qteDite(l, x.grat).replace(', dont', '\ndont'), montant(l.pu), r, r ? montant(x.brut) : '', montant(x.net)];
-  })}));
+  })};
+}
+function lienPdf(b) { return 'bon.html#' + encodeURIComponent(JSON.stringify(pourPdf(b))); }
+// iOS n'ouvre la feuille de partage que pendant le toucher : le PDF est donc fabriqué dès que le bon s'affiche.
+// Un appareil récent partage un fichier ; iOS 12 à 14 n'accepte qu'une adresse : le PDF entier y est alors écrit
+var pret = null;
+function preparerPdf(b, puis) {
+  var c = lienPdf(b), nom = nomPdf(b);
+  if (pret && pret.c === c) { return; }
+  pret = null;
+  window.BonPdf.faire(pourPdf(b)).then(function (blob) {
+    var l = new FileReader(), f = null;
+    try { f = new File([blob], nom, {type: 'application/pdf'}); } catch (x) { f = null; }
+    if (f && !(navigator.canShare && navigator.canShare({files: [f]}))) { f = null; }
+    l.onload = function () { pret = {c: c, nom: nom, quoi: f ? {files: [f]} : {title: nom.replace(/\.pdf$/, ''), url: l.result}}; puis(); };
+    l.readAsDataURL(blob);
+  }).catch(function () {});
 }
 function lu(t) { var x = parseFloat(String(t).replace(/\s/g, '').replace(',', '.')); return isNaN(x) ? -1 : x; }
 
@@ -571,13 +588,50 @@ function ligne(c, detail) {
     '<span><b>' + e(c.nom) + '</b><small>' + (e(detail) || '\u00a0') + '</small>' + (p && !fait ? '<small class="att">' + pl(p, 'promo', 'promos') + ' à anticiper</small>' : '') + '</span><em>' + (fait ? '<span class="pos">Vu</span>' : evolution(c)) + '</em></button>';
 }
 // Deux apps en une : les visites, et les écrans de l'app Ventes
-function modes() {
-  return '<div class="modes" role="group" aria-label="App">' + [['visites', 'Visites'], ['ventes', 'Ventes']].map(function (x) { return choix('mode', x[0], x[1], S.mode === x[0]); }).join('') + '</div>';
+// Le menu de l'app en ligne (core/nav.py) : mêmes groupes, noms et couleurs, sans ce qui ne se fait que là-bas (Commander, Réglages,
+// Importer, Administration). Déplié à côté des écrans de ventes, étroit à côté des visites et quand l'iPad est debout.
+var ICONES = {
+  visites: '<rect x="4" y="5.5" width="16" height="14.5" rx="2.2"/><path d="M4 10.5h16M8.5 3.5v4M15.5 3.5v4M8.5 15l2.3 2.2 4.4-4.2"/>',
+  accueil: '<path d="M4 11.2 12 4.8l8 6.4M6 9.8V19h4.2v-5h3.6v5H18V9.8"/>',
+  clients: '<circle cx="9" cy="8.5" r="3"/><path d="M3.5 18.5c.2-3 2.4-4.6 5.5-4.6s5.3 1.6 5.5 4.6zM15.3 5.7a3 3 0 0 1 0 5.6M17 14.3c2.1.6 3.4 2 3.5 4.2"/>',
+  perf: '<path d="M5 20v-3.5M10 20v-6M15 20v-4.5M20 20v-8M4 11.5l5.2-5.2 4.3 4.2L20 4"/>',
+  cuvees: '<path d="M7.8 4h8.4l.6 4.7a4.8 4.8 0 0 1-9.6 0zM7.4 8.5h9.2M12 13.5V20M8.5 20h7"/>',
+  tendance: '<path d="M3.5 17 9.5 11l4 4L20.5 7.5M15.5 7h5.2v5.2"/>',
+  produits: '<path d="M12 7.2C10 5.7 7 5.2 3.5 5.5v12.2c3.5-.3 6.5.2 8.5 1.7 2-1.5 5-2 8.5-1.7V5.5C17 5.2 14 5.7 12 7.2zM12 7.2v12.2"/>',
+  accords: '<path d="M3 7.2 7.5 5.5 12 7.3l4.5-1.8L21 7.2V14l-2 1M3 7.2V14l2.3 1.2 5.2 4.3c.9.7 2 .7 2.8-.1l5-5a1.5 1.5 0 0 0 0-2.1L13.5 8 9.7 11.4c1.3 1.6 3 1.3 4.3-.1"/>',
+  tarifs: '<path d="M4 5.2V11l8.9 8.9a1.5 1.5 0 0 0 2.1 0l5-5a1.5 1.5 0 0 0 0-2.1L11.1 4H5.2A1.2 1.2 0 0 0 4 5.2z"/><circle cx="8.3" cy="8.3" r="1.1"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>'
+};
+// [clé, nom, nom court quand le menu est étroit]
+var MENU = [['Terrain', [['visites', 'Visites', 'Visites']]],
+  ['Suivre', [['accueil', 'Accueil', 'Accueil'], ['clients', 'Clients', 'Clients'], ['perf', 'Performances', 'Perf.']]],
+  ['Cuvées', [['cuvees', 'Ventes par cuvée', 'Cuvées'], ['tendance', 'Analyse tendance', 'Tendance'], ['produits', 'Catalogue', 'Catalogue']]],
+  ['Gérer', [['accords', 'Accords et objectifs', 'Accords'], ['tarifs', 'Tarifs', 'Tarifs']]]];
+var etroit = window.matchMedia('(max-width: 900px)');
+function icone(k) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONES[k] + '</svg>'; }
+function replie() { return S.mode !== 'ventes' || etroit.matches; }
+function menu() {
+  var ici = S.mode !== 'ventes' ? 'visites' : S.cid ? 'clients' : Vt.V.k ? 'produits' : Vt.V.e, large = S.menu && replie();
+  var perdus = S.paq.clients.filter(function (c) { return c.sit === 'Perdu'; }).length;
+  var rfa = (S.paq.faire || []).map(function (x) { return /^RFA \d+ à confirmer pour (\d+)/.exec(x[2]); }).filter(Boolean)[0];
+  function compte(n, dit, c) { return '<em class="' + c + '" aria-label="' + dit + '">' + n + '</em>'; }
+  return '<nav class="nav' + (large ? ' large' : replie() ? ' mince' : '') + '" aria-label="Menu"><button class="nav-m" data-a="menu" aria-expanded="' + !!large + '">' + icone('menu') + '<span>Menu</span></button>' +
+    '<div class="nav-l"><img src="logo-menu.png" alt="" width="42" height="42"><p><b>Vignobles D\'Oc</b><small>Suivi des ventes</small></p></div><div class="nav-d defile">' +
+    MENU.map(function (g) {
+      return '<h2>' + g[0] + '</h2>' + g[1].map(function (x) {
+        var n = x[0] === 'clients' && perdus ? compte(perdus, pl(perdus, 'client perdu', 'clients perdus'), '') : x[0] === 'accords' && rfa ? compte(rfa[1], rfa[1] + ' RFA à confirmer', 'or') :
+          x[0] === 'visites' && S.visite ? compte('en cours', 'visite en cours', 'cours') : '';
+        return '<button data-a="' + (x[0] === 'visites' ? 'mode' : 'v-ecran') + '" data-v="' + x[0] + '"' + (x[0] === ici ? ' class="on" aria-current="page"' : '') + '>' + icone(x[0]) + '<span class="n">' + x[1] + '</span><span class="c">' + x[2] + '</span>' + n + '</button>';
+      }).join('');
+    }).join('') + '</div>' + (S.mode === 'ventes' ? '<button class="etat" data-a="envois" id="etat"></button>' : '') + '</nav>' + (large ? '<button class="voile" data-a="menu" aria-label="Fermer le menu"></button>' : '');
 }
-function voletVentes() {
-  return '<div class="tete"><input id="vq" type="search" aria-label="Chercher un client ou une cuvée" placeholder="Client, cuvée, référence" autocomplete="off" autocorrect="off" value="' + e(Vt.V.q.vq || '') + '"></div><div class="defile" id="liste">' + Vt.menu() + '</div><button class="etat" data-a="envois" id="etat"></button>';
+// Avant de changer d'écran : la fiche laissée côté visites se retrouve en y revenant
+function quitter() {
+  var p = Vt.V.pile[0];
+  if (p ? p.mode !== 'ventes' : S.mode !== 'ventes') { S.laisse = p ? [p.cid, p.onglet] : [S.cid, S.onglet]; }
+  Object.assign(Vt.V, {pile: [], k: ''});
+  Object.assign(S, {menu: false, cid: null, ranger: false});
 }
-// D'une fiche à l'autre (client, cuvée, client…) : « retour » revient sur ses pas
 function empiler() {
   var b = $('#corps');
   Vt.V.pile.push({mode: S.mode, cid: S.cid, onglet: S.onglet, k: Vt.V.k, o: Vt.V.o, n: Vt.V.n, y: b ? b.scrollTop : 0});
@@ -834,8 +888,8 @@ function rendre(garde) {
   if (glisse || (garde === true && actif && /^(q|qt|vq.*)$/.test(actif.id))) { etatReseau(); return; }
   if (!S.cle || !S.paq) { app.className = ''; app.innerHTML = accueil(); return; }
   if (S.cid && !parId[S.cid]) { S.cid = null; }
-  app.className = S.mode === 'ventes' ? 'ventes' + (S.cid || Vt.V.ouvert ? ' fiche' : '') + (S.cid || Vt.V.k ? ' dessus' : '') : S.cid ? 'fiche' : '';
-  app.innerHTML = '<nav class="gauche" aria-label="' + (S.mode === 'ventes' ? 'Ventes' : 'Clients') + '">' + modes() + (S.mode === 'ventes' ? voletVentes() : volet()) + '</nav><main class="droite">' + (S.mode === 'ventes' && !S.cid ? Vt.ecran() : ficheHtml()) + '</main>';
+  app.className = (S.mode === 'ventes' ? 'ventes fiche' + (S.cid || Vt.V.k ? ' dessus' : '') : S.cid ? 'fiche' : '') + (S.menu && replie() ? ' ecarte' : '');
+  app.innerHTML = menu() + (S.mode === 'ventes' ? '' : '<section class="gauche" aria-label="Clients">' + volet() + '</section>') + '<main class="droite">' + (S.mode === 'ventes' && !S.cid ? Vt.ecran() : ficheHtml()) + '</main>';
   if (ou) { revenir(ou); }
   if ($('#liste')) { $('#liste').scrollTop = ya; }
   if ($('#corps') && garde !== 'haut') { $('#corps').scrollTop = yb; }
@@ -1093,8 +1147,11 @@ function feuilleBon() {
   var b = fiche(S.cid).bons.filter(function (x) { return x.id === S.feuille.id; })[0];
   if (!b) { fermer(); return; }
   b = Object.assign({}, b, {c: fiche(S.cid).c});
+  preparerPdf(b, function () { if (S.feuille && S.feuille.type === 'bon' && S.feuille.id === b.id) { feuilleBon(); } });
   feuille('Bon ' + e(b.num), '<p class="' + ({envoye: 'pos', echec: 'neg', doute: 'neg'}[b.etat] || 'att') + '" style="margin-bottom:12px">' + e(b.dit) + '</p>' +
-    '<a class="bt fort large" href="' + e(lienPdf(b)) + '" target="_blank" rel="noopener">PDF : l\'ouvrir et l\'envoyer avec Gmail</a><p class="petit">' + e(nomPdf(b)) + '</p>' + papier(b, calculer(b)) +
+    (navigator.share ? '<button class="bt fort large" data-a="partager"' + (pret ? '' : ' disabled') + '>' + (pret ? 'Partager le PDF' : 'Préparation du PDF…') + '</button>' : '') +
+    '<a class="bt ' + (navigator.share ? 'fin' : 'fort') + ' large" id="ouvrir-pdf" href="' + e(lienPdf(b)) + '" target="_blank" rel="noopener">Ouvrir le PDF</a><p class="petit"><b>' + e(nomPdf(b)) + '</b>' +
+    (navigator.share ? '<br>« Partager » propose Gmail, Mail et Fichiers. Si l\'app choisie ne reçoit pas le PDF, touchez « Ouvrir le PDF ».' : '') + '</p>' + papier(b, calculer(b)) +
     ({echec: 1, doute: 1}[b.etat] ? '<p class="petit">Dans l\'app Ventes, Gérer, Administration, iPad : « Bons de commande » permet de le renvoyer.</p>' : '') +
     '<div class="duo"><button class="bt fin" data-a="reprendre" data-v="' + e(b.id) + '">Recommander la même chose</button><button class="bt fort" data-a="fermer">Fermer</button></div>', 'large');
 }
@@ -1224,11 +1281,13 @@ var ACTIONS = {
   prio: function () { S.prio = !S.prio; rendre(); },
   promos: function () { S.feuille = {type: 'promos'}; feuillePromos(); },
   mode: function (v) {
-    if (v === S.mode) { return; }
-    Object.assign(S, {mode: v, cid: v === 'visites' ? S.laisse || null : null, laisse: v === 'ventes' ? S.cid : null, ranger: false});
-    Object.assign(Vt.V, {pile: [], ouvert: false, k: ''});
+    var la = S.mode !== v || !etroit.matches;   // debout, toucher « Visites » depuis une fiche ramène à la liste
+    quitter();
+    S.mode = v;
+    if (la && S.laisse) { Object.assign(S, {cid: S.laisse[0], onglet: S.laisse[1]}); }
     rendre('haut');
   },
+  menu: function () { S.menu = !S.menu; rendre(); },
   client: function (v) {
     if (S.feuille) { venuDe = null; fermer(); }
     if (!parId[v]) { toast('Ce client n\'a pas de fiche sur l\'iPad.'); return; }
@@ -1238,7 +1297,7 @@ var ACTIONS = {
   },
   retour: function () {
     if (Vt.V.pile.length) { depiler(); return; }
-    Object.assign(Vt.V, {ouvert: false, k: ''});
+    Vt.V.k = '';
     S.cid = null;
     S.ranger = false;
     rendre();
@@ -1331,6 +1390,12 @@ var ACTIONS = {
   pied: function () { var d = brouillonDe(S.cid); d.pied = !d.pied; S.cmd[S.cid] = d; garderReste(); rendre(); },
   relire: function () { ouvre({type: 'relire'}); },
   bon: function (v) { S.feuille = {type: 'bon', id: v}; feuilleBon(); },
+  partager: function () {
+    if (!pret) { return; }
+    navigator.share(pret.quoi).catch(function (x) {
+      if (!x || x.name !== 'AbortError') { toast('L\'iPad refuse le partage direct : touchez « Ouvrir le PDF ».'); }
+    });
+  },
   // v = « main » : le bon est enregistré, son PDF s'ouvre sur l'iPad et le commercial l'envoie lui-même
   commander: function (v) {
     var b = bonDe(S.cid), t = calculer(b), m = v ? [] : val('mails').split(/[,;\s]+/).filter(Boolean), o;
@@ -1466,7 +1531,7 @@ var ACTIONS = {
   oublier: function () { S.cle = null; garder('cle', null); rendre(); }
 };
 Object.assign(ACTIONS, Vt.actions);
-Vt.brancher({S: S, e: e, point: point, phrase: phrase, trouve: trouve, onglet: onglet, dmy: dmy, jour: jour, feuille: feuille, fermer: fermer, rendre: rendre, empiler: empiler, connu: function (id) { return !!parId[id]; }});
+Vt.brancher({S: S, e: e, point: point, phrase: phrase, trouve: trouve, onglet: onglet, dmy: dmy, jour: jour, feuille: feuille, fermer: fermer, rendre: rendre, empiler: empiler, quitter: quitter, connu: function (id) { return !!parId[id]; }});
 // Le code n'est gardé que s'il ouvre la boîte aux lettres et que les fiches se lisent avec lui
 function essayer(puis) {
   var c = val('code'), avant = S.cle, tag = S.etag, tagv = S.etagv;
@@ -1516,10 +1581,13 @@ document.addEventListener('input', function (ev) {
   if (i === 'txt') { S.brouillon[S.cid] = v; clearTimeout(garderReste.m); garderReste.m = setTimeout(garderReste, 400); }
 });
 
+// L'iPad tourne : le menu se plie ou se déplie, même pendant une saisie
+etroit.addListener(function () { var m = $('.nav'); S.menu = false; if (m) { m.className = 'nav' + (replie() ? ' mince' : ''); $('#app').classList.remove('ecarte'); if ($('.voile')) { $('.voile').remove(); } } });
 document.addEventListener('keydown', function (ev) {
   var b = ev.target, l, i;
   if (ev.key === 'Escape' && glisse) { poserCuvee(false); return; }
   if (ev.key === 'Escape' && $('#feuille .fond')) { retour(); return; }
+  if (ev.key === 'Escape' && S.menu) { ACTIONS.menu(); return; }
   if (!/^Arrow(Left|Right)$/.test(ev.key) || !b.getAttribute || b.getAttribute('role') !== 'tab') { return; }
   l = b.parentNode.children;
   i = (Array.prototype.indexOf.call(l, b) + (ev.key === 'ArrowRight' ? 1 : l.length - 1)) % l.length;

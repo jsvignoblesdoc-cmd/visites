@@ -288,9 +288,9 @@ var calcul = {poser: poser, accueil: accueil, perf: perf, cuvees: cuvees, cuvee:
 
 // ── Écrans ──────────────────────────────────────────────────────────────────────────────────────────────
 var T, V = {e: 'accueil', an: '', mois: [], reps: [], sans: false, sansc: true, cmp: 'n1', met: 'ca', metc: 'q', sel: null, tab: false, tout: false, dix: false, coul: [], dom: '', fin: false, tri: 'ca', q: {}, pli: '', sit: '',
-  k: '', o: 'ventes', g: '', bm: 0, ba: 0, aan: 0, afin: false, ouvert: false, pile: [], n: 40};
+  k: '', o: 'ventes', g: '', bm: 0, ba: 0, aan: 0, afin: false, pile: [], n: 40};
 var MENU = [['accueil', 'Accueil', 'CA, à traiter, meilleurs clients'], ['perf', 'Performances', 'Évolution, projection, clients à surveiller'], ['clients', 'Clients', 'En baisse, perdus, nouveaux, en hausse'],
-  ['cuvees', 'Ventes par cuvée', 'Bouteilles et CA, hausses et baisses'], ['produits', 'Fiches produit', 'Prix, clients, codes-barres, promotions'], ['tarifs', 'Tarifs', 'Les prix de chaque enseigne'],
+  ['cuvees', 'Ventes par cuvée', 'Bouteilles et CA, hausses et baisses'], ['produits', 'Catalogue', 'Prix, clients, codes-barres, promotions'], ['tarifs', 'Tarifs', 'Les prix de chaque enseigne'],
   ['tendance', 'Analyse tendance', 'Prévu et vendu, mois et année'], ['accords', 'Accords et objectifs', 'RFA, remises, sponsoring']];
 function e(t) { return T.e(t); }
 function ch(a, v, t, on) { return '<button data-a="' + a + '" data-v="' + e(v) + '" aria-pressed="' + !!on + '" class="' + (on ? 'on' : '') + '">' + t + '</button>'; }
@@ -698,22 +698,25 @@ function clientHtml(id) {
 
 // ── Le cadre ──
 function attente() { return '<p class="rien">' + (T.S.ventes === 'format' ? 'Ces chiffres demandent la dernière version de l\'app : ouvrez-la une fois avec du réseau, fermez-la, rouvrez-la.' : 'Les ventes ne sont pas encore arrivées sur l\'iPad. Elles viennent avec le réseau, une fois l\'app Ventes ouverte.') + '</p>'; }
-function tete(t, s) { return '<div class="ft"><button class="retour" data-a="retour" aria-label="Retour">‹</button><div><h1>' + t + '</h1><p>' + (s || '') + '</p></div></div>'; }
-function menuHtml() {
-  return D && V.q.vq ? LISTES.vq() : MENU.map(function (x) { var on = x[0] === V.e; return '<button class="cl' + (on ? ' on' : '') + '"' + (on ? ' aria-current="true"' : '') + ' data-a="v-ecran" data-v="' + x[0] + '"><span><b>' + x[1] + '</b><small>' + x[2] + '</small></span></button>'; }).join('') + '<p class="aide">Pour consulter : une modification se fait dans l\'app Ventes, ou depuis la fiche d\'un client en visite.</p>';
-}
+function tete(t, s, d) { return '<div class="ft"><button class="retour" data-a="retour" aria-label="Retour">‹</button><div><h1>' + t + '</h1><p>' + (s || '') + '</p></div>' + (d || '') + '</div>'; }
 function ecranHtml() {
   var m = MENU.filter(function (x) { return x[0] === V.e; })[0];
   if (!D) { return tete(m[1], m[2]) + '<div class="defile" id="corps"><div class="corps">' + attente() + '</div></div>'; }
   if (X.ans.indexOf(V.an) < 0) { V.an = X.ans[0]; V.mois = []; }
   if (V.k && X.ki[V.k] !== undefined) { return produitHtml(V.k); }
-  return tete(m[1], m[2]) + '<div class="defile" id="corps"><div class="corps">' + ECRANS[V.e]() + '</div></div>';
+  // Comme en ligne, la recherche d'un client ou d'une cuvée est en haut de l'accueil
+  return tete(m[1], m[2], V.e === 'accueil' ? '<input id="vq" type="search" aria-label="Chercher un client ou une cuvée" placeholder="Client, cuvée, référence" autocomplete="off" autocorrect="off" value="' + e(V.q.vq || '') + '">' : '') +
+    '<div class="defile" id="corps"><div class="corps">' + corpsHtml() + '</div></div>';
+}
+function corpsHtml() {
+  if (V.e === 'accueil' && V.q.vq) { return LISTES.vq(); }
+  return ECRANS[V.e]() + (V.e === 'accueil' ? '<p class="aide">Pour consulter : une modification se fait dans l\'app Ventes, ou depuis la fiche d\'un client en visite.</p>' : '');
 }
 function basculer(l, v) { var i = l.indexOf(v); if (i < 0) { l.push(v); l.sort(function (a, b) { return a - b; }); } else { l.splice(i, 1); } }
 function refaire() { if (T.S.feuille && FEUILLES[T.S.feuille.type]) { FEUILLES[T.S.feuille.type](); } T.rendre(); }
 var ACTIONS = {
-  'v-ecran': function (v) { V.pile = []; Object.assign(V, {e: v, k: '', ouvert: true, sel: null, tab: false, pli: '', n: 40}); T.S.cid = null; T.rendre('haut'); },
-  'v-cuvee': function (v) { if (X.ki[v] === undefined) { return; } T.empiler(); Object.assign(V, {k: v, o: 'ventes', ouvert: true, sel: null, tab: false, n: 40}); T.S.cid = null; T.S.mode = 'ventes'; T.rendre('haut'); },
+  'v-ecran': function (v) { T.quitter(); Object.assign(V, {e: v, sel: null, tab: false, pli: '', n: 40}); V.q.vq = ''; T.S.mode = 'ventes'; T.rendre('haut'); },
+  'v-cuvee': function (v) { if (X.ki[v] === undefined) { return; } T.empiler(); Object.assign(V, {k: v, o: 'ventes', sel: null, tab: false, n: 40}); T.S.cid = null; T.S.mode = 'ventes'; T.rendre('haut'); },
   'v-onglet': function (v) { V.o = v; V.sel = null; V.n = 40; T.rendre(); },
   'v-ouvrir': function (v) { T.S.feuille = {type: v}; FEUILLES[v](); },
   'v-an': function (v) { V.an = v; V.mois = []; V.sel = null; refaire(); },
@@ -745,6 +748,6 @@ var ACTIONS = {
 };
 var CHOIX = {'v-dom': function (v) { V.dom = v; V.n = 40; }, 'v-grille': function (v) { V.g = v; V.n = 40; }, 'v-bm': function (v) { V.bm = +v; V.sel = null; }};
 if (typeof document !== 'undefined') { document.addEventListener('change', function (ev) { var c = ev.target.getAttribute && ev.target.getAttribute('data-c'); if (CHOIX[c]) { CHOIX[c](ev.target.value); T.rendre(); } }); }
-ici.Ventes = {V: V, brancher: function (t) { T = t; }, poser: poser, pret: function () { return !!D; }, menu: menuHtml, ecran: ecranHtml, client: clientHtml, actions: ACTIONS, feuilles: FEUILLES, calcul: calcul,
-  chercher: function (id, v) { V.q[id] = v; V.n = 40; var z = document.querySelector(id === 'vq' ? '#liste' : '#vl'); if (z) { z.innerHTML = id === 'vq' ? menuHtml() : LISTES[id](); } }};
+ici.Ventes = {V: V, brancher: function (t) { T = t; }, poser: poser, pret: function () { return !!D; }, ecran: ecranHtml, client: clientHtml, actions: ACTIONS, feuilles: FEUILLES, calcul: calcul,
+  chercher: function (id, v) { V.q[id] = v; V.n = 40; var z = document.querySelector(id === 'vq' ? '#corps .corps' : '#vl'); if (z) { z.innerHTML = id === 'vq' ? corpsHtml() : LISTES[id](); } }};
 })(typeof window === 'undefined' ? exports : window);
