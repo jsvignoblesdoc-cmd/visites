@@ -429,10 +429,10 @@ function calculer(b) {
 function brouillonDe(cid) { return S.cmd[cid] || {l: [], pied: false, rem: ''}; }
 function lignesDe(cid) { return brouillonDe(cid).l.filter(function (l) { return l.q > 0; }); }
 function ligneDe(cid, ref, creer) {
-  var d = brouillonDe(cid), l = d.l.filter(function (x) { return cle(x.ref) === cle(ref); })[0], p;
+  var d = brouillonDe(cid), l = d.l.filter(function (x) { return cle(x.ref) === cle(ref); })[0], p, z = d.tout || {};
   if (!l && creer) {
     p = prix(parId[cid], ref);
-    l = {ref: ref, q: 0, pu: p && p.an ? Math.round(p.an * 100) : 0, pct: 0, offre: null};
+    l = {ref: ref, q: 0, pu: p && p.an ? Math.round(p.an * 100) : 0, pct: z.pct || 0, offre: z.offre || null};
     d.l.push(l);
     S.cmd[cid] = d;
   }
@@ -748,6 +748,7 @@ var ONGLETS = {
     if (!l.length && f.bons.length) { h += bonLigne(f.bons[0]); }
     h += '<div class="barre"><button class="bt fin large" data-a="chercher">Ajouter une cuvée qui n\'est pas en rayon</button></div>';
     if (autres.length) { h += '<h2>Pas en rayon<small>' + pl(autres.length, 'cuvée', 'cuvées') + '</small></h2>' + autres.map(function (x) { return ligneCmd(c, x.ref); }).join(''); }
+    if (l.length) { h += offreLigne(c.id); }
     if (l.length && p.length) {
       h += '<div class="ct"><div><b>' + e(p.map(function (x) { return x.dit + ' : ' + pourcent(x.pct / 100); }).join(', ')) + '</b><small>Prévu dans son accord ' + jour().slice(0, 4) + '</small></div><button class="bt fin" data-a="pied" aria-pressed="' + !!d.pied + '">' + (d.pied ? 'Retirer' : 'Appliquer') + '</button></div>';
     }
@@ -793,6 +794,12 @@ var ONGLETS = {
     });
   }
 };
+// L'offre de la commande, en une ligne : dans le panier et à la relecture
+function offreLigne(cid) {
+  var l = lignesDe(cid), a = l.filter(remiseDite), meme = l.every(function (x) { return remiseDite(x) === remiseDite(l[0]); });
+  return '<div class="ct"><div><b>Offre sur la commande</b><small>' + (!a.length ? 'Remise en %, 5+1 ou 4+2' : meme ? '<span class="pos">' + remiseDite(l[0]) + '</span> sur ' + (l.length > 1 ? 'les ' + l.length + ' produits' : 'le produit') :
+    'Selon les produits : ' + pl(a.length, 'produit', 'produits') + ' en offre sur ' + l.length) + '</small></div><button class="bt fin" data-a="offres">' + (a.length ? 'Modifier' : 'Ajouter une offre') + '</button></div>';
+}
 function ligneCmd(c, ref, x) {
   var v = cuvee(ref), l = ligneDe(c.id, ref), q = l ? l.q : 0, n = colis(ref), p = prix(c, ref), pu = l ? l.pu : p && p.an ? Math.round(p.an * 100) : 0, s = [], r = e(ref), t = e(v[0]);
   var m = c.rot[cle(ref)], k = conseil(fiche(c.id), x);
@@ -1076,7 +1083,7 @@ function feuilleRelire() {
   b.c = fiche(S.cid).c;
   b.le = jour();
   if (x.mails === undefined) { x.mails = S.mails; }
-  feuille('Relire le bon', papier(b, t, true) + '<p class="petit">Touchez un produit pour le corriger.</p><label for="rem">Remarque sur le bon (facultatif)</label><textarea id="rem" style="min-height:70px" placeholder="Livraison, horaires, référence du magasin">' + e(b.rem) + '</textarea>' +
+  feuille('Relire le bon', offreLigne(S.cid) + papier(b, t, true) + '<p class="petit">Touchez un produit pour changer sa quantité, son prix ou son offre.</p><label for="rem">Remarque sur le bon (facultatif)</label><textarea id="rem" style="min-height:70px" placeholder="Livraison, horaires, référence du magasin">' + e(b.rem) + '</textarea>' +
     (S.paq.main && S.paq.mail === false ? '' : '<label for="mails">Envoi direct par l\'app Ventes, à</label><input id="mails" type="email" multiple autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="commandes@exemple.fr" value="' + e(x.mails) + '" aria-describedby="err">' +
       '<p class="petit">Plusieurs adresses : séparez-les par une virgule.' + (S.paq.mail === false ? ' <span class="att">L\'envoi par mail n\'est pas encore réglé dans l\'app Ventes : le bon y sera gardé, et partira dès que ce sera fait.</span>' : '') + '</p>' +
       '<button class="bt fin large" data-a="commander">Envoyer à cette adresse</button>') +
@@ -1108,6 +1115,41 @@ function feuilleLigne() {
     (x.autre ? '<div class="cote"><div><label for="l-x">Payées</label><input id="l-x" type="text" inputmode="numeric" autocomplete="off" value="' + (l.offre ? l.offre[0] : '') + '"></div><div><label for="l-y">Offertes</label><input id="l-y" type="text" inputmode="numeric" autocomplete="off" value="' + (l.offre ? l.offre[1] : '') + '"></div></div>' : '') +
     '<div class="bilan" id="l-dit" role="status">' + ligneDite(l) + '</div><button class="plus" data-a="partout"' + (l.pct || l.offre ? '' : ' hidden') + '>Mettre cette remise sur toute la commande</button>' +
     '<div class="duo"><button class="bt fin neg" data-a="oter">Retirer du bon</button><button class="bt fort" data-a="fermer">Terminé</button></div>');
+}
+// L'offre de toute la commande : posée sur chaque produit, qui garde ensuite sa propre remise si on la change
+function feuilleOffres() {
+  var x = S.feuille, l = lignesDe(S.cid), un = l[0], pct, o;
+  if (!un) { retour(); return; }
+  pct = l.every(function (y) { return y.pct === un.pct; }) ? un.pct : null;
+  o = l.every(function (y) { return String(y.offre || '') === String(un.offre || ''); }) ? (un.offre ? un.offre.join('+') : '') : null;
+  if (x.autre === undefined) { x.autre = o !== null && OFFRES.indexOf(o) < 0; }
+  feuille('Offre sur la commande', '<p class="petit" style="margin-top:0">Pour ' + (l.length > 1 ? 'les ' + l.length + ' produits' : 'le produit') + ' du bon et ceux que vous ajouterez. Pour un seul produit, touchez-le dans la commande.</p>' +
+    '<h3>Remise</h3><div class="puces serre">' + PCTS.map(function (k) { return choix('t-pct', k, k ? k + ' %' : 'Sans remise', pct === k * 10); }).join('') + '</div>' +
+    '<label for="t-r">Autre remise en %</label><input id="t-r" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="' + (pct && PCTS.indexOf(pct / 10) < 0 ? nombre(pct / 10, pct % 10 ? 1 : 0) : '') + '">' +
+    '<h3>Gratuité</h3><div class="puces serre">' + OFFRES.map(function (k) { return choix('t-offre', k, k || 'Aucune', !x.autre && k === o); }).join('') + choix('t-offre', 'autre', 'Autre', x.autre) + '</div>' +
+    (x.autre ? '<div class="cote"><div><label for="t-x">Payées</label><input id="t-x" type="text" inputmode="numeric" autocomplete="off" value="' + (o ? un.offre[0] : '') + '"></div><div><label for="t-y">Offertes</label><input id="t-y" type="text" inputmode="numeric" autocomplete="off" value="' + (o ? un.offre[1] : '') + '"></div></div>' : '') +
+    '<div class="bilan" id="t-dit" role="status">' + offresDites() + '</div><div class="duo"><button class="bt fin neg" data-a="t-oter">Retirer l\'offre</button><button class="bt fort" data-a="fermer">Terminé</button></div>');
+}
+function offresDites() {
+  var b = bonDe(S.cid), t = calculer(b), g = 0, petits = [], varie = b.lignes.some(function (l) { return remiseDite(l) !== remiseDite(b.lignes[0]); });
+  b.lignes.forEach(function (l, i) { g += t.lignes[i].grat; if (l.offre && !t.lignes[i].grat) { petits.push(l.nom); } });
+  return '<b>' + montant(t.apres) + ' HT</b>' + (t.apres !== t.avant ? ' au lieu de ' + montant(t.avant) : '') + (g ? '<br>dont ' + pl(g, 'gratuite', 'gratuites') : '') +
+    (varie ? '<br>L\'offre change selon les produits : un choix ici la remplace partout.' : '') +
+    (petits.length ? '<br><span class="att">Quantité trop petite pour une gratuité : ' + e(petits.join(', ')) + '.</span>' : '');
+}
+// n : « pct » ou « offre »
+function poserPartout(n, v) {
+  var d = brouillonDe(S.cid);
+  d.tout = d.tout || {pct: 0, offre: null};
+  d.tout[n] = v;
+  lignesDe(S.cid).forEach(function (l) { l[n] = v; });
+  garderReste();
+}
+function lireOffres(id, v) {
+  var y = lu(v), a;
+  if (id === 't-r') { poserPartout('pct', y > 0 && y <= 100 ? Math.round(y * 10) : 0); }
+  else { a = [parseInt(val('t-x'), 10) || 0, parseInt(val('t-y'), 10) || 0]; poserPartout('offre', a[0] > 0 && a[1] > 0 && a[0] < 100 && a[1] < 100 ? a : null); }
+  $('#t-dit').innerHTML = offresDites();
 }
 // Dans la fenêtre d'un produit : ce qu'il vend ici, et par quoi le remplacer
 function tourneDit(ref) {
@@ -1149,7 +1191,7 @@ function feuilleJours() {
     '<div class="duo"><button class="bt fin" data-a="fermer">Fermer</button><button class="bt fort" data-a="poserjours">Enregistrer</button></div>');
 }
 function feuillePromos() { feuille('À anticiper, ' + dateDe(jourVu()).toLowerCase(), '<p class="petit" style="margin-top:0">Promotions faites l\'an dernier, dont la date anniversaire tombe dans moins de 2 semaines.</p>' + promosHtml()); }
-var FEUILLES = {ajout: feuilleAjout, fin: feuilleFin, relire: feuilleRelire, ligne: feuilleLigne, bon: feuilleBon, cuvee: feuilleCuvee, jours: feuilleJours, promos: feuillePromos, envois: feuilleEnvois, note: feuilleNote};
+var FEUILLES = {ajout: feuilleAjout, fin: feuilleFin, relire: feuilleRelire, ligne: feuilleLigne, offres: feuilleOffres, bon: feuilleBon, cuvee: feuilleCuvee, jours: feuilleJours, promos: feuillePromos, envois: feuilleEnvois, note: feuilleNote};
 Object.assign(FEUILLES, Vt.feuilles);
 // Une fenêtre ouverte depuis une autre y ramène en se fermant
 function ouvre(x) { if (S.feuille) { x.retour = S.feuille; } S.feuille = x; FEUILLES[x.type](); }
@@ -1260,10 +1302,18 @@ var ACTIONS = {
     garderReste();
     feuilleLigne();
   },
+  offres: function () { ouvre({type: 'offres'}); },
+  't-pct': function (v) { poserPartout('pct', v * 10); feuilleOffres(); },
+  't-offre': function (v) {
+    S.feuille.autre = v === 'autre';
+    if (v !== 'autre') { poserPartout('offre', v ? v.split('+').map(Number) : null); }
+    feuilleOffres();
+  },
+  't-oter': function () { poserPartout('pct', 0); poserPartout('offre', null); delete brouillonDe(S.cid).tout; garderReste(); retour(); },
   partout: function () {
     var l = ligneDe(S.cid, S.feuille.ref, true), t = lignesDe(S.cid);
-    t.forEach(function (x) { x.pct = l.pct; x.offre = l.offre; });
-    garderReste();
+    poserPartout('pct', l.pct);
+    poserPartout('offre', l.offre);
     toast(remiseDite(l) + ' sur ' + pl(t.length, 'produit', 'produits') + '.');
   },
   // Même quantité, de l'autre cuvée ; le rayon ne change pas, il se règle dans « Rayon »
@@ -1458,6 +1508,7 @@ document.addEventListener('input', function (ev) {
   if (i === 'qt') { S.qt = v; var f = fiche(S.cid); $('#prix').innerHTML = prixHtml(f, f.c, S.paq.grilles[f.c.grille]); }
   if (i === 'qa') { S.feuille.q = v; $('#la').innerHTML = ajoutListe(v); }
   if (/^l-/.test(i)) { lireLigne(i, v); }
+  if (/^t-/.test(i)) { lireOffres(i, v); }
   if (i === 'suivi' || i === 'mails') { S.feuille[i] = v; }
   if (i === 'mails') { $('#err').textContent = ''; }
   if (i === 'rem') { S.cmd[S.cid].rem = v; clearTimeout(garderReste.m); garderReste.m = setTimeout(garderReste, 400); }
