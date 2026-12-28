@@ -20,11 +20,13 @@ var MOISL = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', '
 var JOURS = ['', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 // Jours avant l'anniversaire d'une promotion à partir desquels elle est annoncée
 var AVANCE = 14;
+// Les écrans de l'app Ventes (ventes.js), à côté des visites
+var Vt = window.Ventes;
 
 // j : jour de visite montré (0 = aujourd'hui) ; cmd : commandes en cours de saisie, par client ; mails : dernière adresse d'envoi
 var S = {paq: null, ops: [], tour: [], cle: null, etag: '', vue: 'jour', j: 0, cid: null, onglet: 'essentiel', q: '', qt: '', coul: '', rep: '',
   ray: '', f: '', pli: '', tout: false, prio: false, sansjour: false, ranger: false, cmd: {}, mails: '', pannes: [], hui: '',
-  visite: null, reseau: '', dernier: '', ecart: 0, depuis: 0, mesure: false, garde: false, feuille: null, brouillon: {}};
+  mode: 'visites', etagv: '', ventes: '', visite: null, reseau: '', dernier: '', ecart: 0, depuis: 0, mesure: false, garde: false, feuille: null, brouillon: {}};
 var parId = {}, memo = {};
 
 // ── Petits outils ──
@@ -152,9 +154,9 @@ function dechiffrer(tampon, brute) {
 function delai(p) {
   return Promise.race([p, new Promise(function (_, non) { setTimeout(function () { non(new Error('lent')); }, 45000); })]);
 }
-function appel(chemin, corps) {
+function appel(chemin, corps, etag) {
   var h = {'Authorization': 'Bearer ' + S.cle.jeton, 'Accept': 'application/vnd.github.raw+json', 'X-GitHub-Api-Version': '2022-11-28'};
-  if (!corps && S.etag) { h['If-None-Match'] = S.etag; }
+  if (!corps && etag) { h['If-None-Match'] = etag; }
   if (corps) { h['Content-Type'] = 'application/json'; }
   return delai(fetch(API + S.cle.depot + '/contents/' + chemin, {method: corps ? 'PUT' : 'GET', headers: h, body: corps ? JSON.stringify(corps) : undefined,
     cache: 'no-store', credentials: 'omit', redirect: 'error'})).then(function (r) {
@@ -230,8 +232,9 @@ function envoyer() {
     return garderOps();
   });
 }
-function recevoir() {
-  return appel('paquet.txt?ref=fiches-' + S.cle.boite).then(function (r) {
+// Un fichier de la boîte, déchiffré, s'il a changé depuis l'étiquette : {p: son contenu, etag} ; null sinon
+function chercher(nom_, etag) {
+  return appel(nom_ + '?ref=fiches-' + S.cle.boite, null, etag).then(function (r) {
     if (r.status !== 200) { return null; }
     var tag = r.headers.get('ETag') || '';
     return r.text().then(function (t) {
@@ -240,12 +243,24 @@ function recevoir() {
         for (var i = 0; i < b.length; i++) { a[i] = b.charCodeAt(i); }
         return dechiffrer(a);
       }).catch(function () { throw new Error('cle'); });
-    }).then(function (p) {
-      if (p.format !== FORMAT) { throw new Error('format'); }
-      // Gardé d'abord, montré ensuite : une coupure ici laisse l'ancien paquet entier
-      return garder('paquet', {p: p, etag: tag}).then(function () { S.etag = tag; poser(p); return garderOps(); }).then(function () { rendre(true); });
-    });
+    }).then(function (p) { return {p: p, etag: tag}; });
   });
+}
+function recevoir() {
+  return chercher('paquet.txt', S.etag).then(function (r) {
+    if (!r) { return null; }
+    if (r.p.format !== FORMAT) { throw new Error('format'); }
+    // Gardé d'abord, montré ensuite : une coupure ici laisse l'ancien paquet entier
+    return garder('paquet', r).then(function () { S.etag = r.etag; poser(r.p); return garderOps(); }).then(function () { rendre(true); });
+  }).then(recevoirVentes);
+}
+// Les ventes viennent après les fiches ; si elles manquent (app Ventes plus ancienne) ou ne se lisent pas, les visites marchent quand même
+function recevoirVentes() {
+  return chercher('ventes.txt', S.etagv).then(function (r) {
+    if (!r) { return null; }
+    if (r.p.format !== 1) { S.ventes = 'format'; return null; }
+    return garder('ventes', r).then(function () { S.ventes = ''; S.etagv = r.etag; Vt.poser(r.p); if (S.mode === 'ventes' || S.onglet === 'ventes') { rendre(true); } });
+  }, function (x) { if (x.message !== 'cle') { throw x; } });
 }
 function poser(p) {
   S.paq = p;
@@ -314,8 +329,8 @@ function fiche(cid) {
     else if (o.k === 'visite') { f.notes.unshift({id: null, le: o.debut.slice(0, 10), type: 'visite', txt: o.txt || 'Visite faite.', suivi: o.suivi || '', fait: 0, par: 'iPad', de: o.debut, a: o.debut.slice(0, 10) === o.t.slice(0, 10) ? o.t : '', op: o}); }
     else if (o.k === 'jours') { f.jours = o.jours.slice(); }
     else if (o.k === 'commande') {
-      f.bons.unshift({id: o.id, num: numBon(o), le: o.t, avant: o.avant, apres: o.apres, etat: 'local', lignes: o.lignes, pieds: o.pieds, mails: o.mails, rem: o.rem, rep: o.rep,
-        dit: o.parti ? 'Transmis, l\'app Ventes va l\'envoyer à ' + o.mails.join(', ') : 'Partira dès qu\'il y aura du réseau, à ' + o.mails.join(', ')});
+      f.bons.unshift({id: o.id, num: numBon(o), le: o.t, avant: o.avant, apres: o.apres, etat: o.mails.length ? 'local' : 'main', lignes: o.lignes, pieds: o.pieds, mails: o.mails, rem: o.rem, rep: o.rep,
+        dit: !o.mails.length ? 'PDF, envoi à la main' : o.parti ? 'Transmis, l\'app Ventes va l\'envoyer à ' + o.mails.join(', ') : 'Partira dès qu\'il y aura du réseau, à ' + o.mails.join(', ')});
     } else if (o.k === 'place' && i >= 0) {
       var y = f.rayon.splice(i, 1)[0], d = o.devant ? ou(o.devant) : -1;
       if (d < 0 && o.derriere) { d = ou(o.derriere) + 1 || -1; }
@@ -349,16 +364,34 @@ function prix(c, ref) {
 }
 // Par quoi remplacer : la liste faite par l'app Ventes pour cette cuvée, moins ce qui est entré en rayon depuis.
 // null : cuvée ajoutée hors ligne, sa liste viendra au prochain échange. « toutes » : le reste du catalogue disponible.
-function remplacantes(f, x, toutes) {
-  var c = f.c, pris = {}, i = c.rempl.i[cle(x.ref)];
-  c.chez.forEach(function (r) { pris[r] = 1; });
+function libres(f, x) {
+  var pris = {};
+  f.c.chez.forEach(function (r) { pris[r] = 1; });
   f.rayon.forEach(function (r) { pris[cle(r.ref)] = 1; if (r.par && r.ref !== x.ref) { pris[cle(r.par)] = 1; } });
-  function libre(r) { var v = cuvee(r); return !v[7] && v[6] && !pris[cle(r)]; }
+  return function (r) { var v = cuvee(r); return !v[7] && v[6] && !pris[cle(r)]; };
+}
+function remplacantes(f, x, toutes) {
+  var c = f.c, i = c.rempl.i[cle(x.ref)], libre = libres(f, x);
   if (!toutes) { return i === undefined ? null : c.rempl.l[i].filter(libre); }
   return Object.keys(S.paq.cuvees).filter(libre).sort(function (a, b) {
     return (prix(c, a) ? 0 : 1) - (prix(c, b) ? 0 : 1) || S.paq.cuvees[a][6] - S.paq.cuvees[b][6];
   });
 }
+// Faut-il la remplacer, et par quoi : le verdict de l'app Ventes (compte_rendu.verdicts), ou la remplaçante déjà choisie dans « Rayon »
+function conseil(f, x) {
+  if (!x) { return null; }
+  var v = cuvee(x.ref), d = ((f.c.cr || {}).verdict || {})[cle(x.ref)] || [], l;
+  if (x.etat === 'chg' && x.par) { return {t: 'À remplacer par', l: [x.par]}; }
+  if (v[7] || x.etat === 'chg' || d[0] === 'sortir') {
+    l = d.slice(1).filter(libres(f, x));
+    // « sortir » sans remplaçante : l'app Ventes n'en a pas trouvé à un prix voisin
+    if (!l.length && !(d[0] === 'sortir' && d.length === 1)) { l = (remplacantes(f, x) || []).slice(0, 2); }
+    return {t: v[7] === 'r' ? 'En attendant' : l.length ? 'À remplacer par' : 'À remplacer', l: l, rien: l.length ? '' : 'rien à un prix voisin'};
+  }
+  return d[0] === 'garder' ? {t: 'Vend peu mais rapporte : à garder', l: []} : d[0] === 'manque' ? {t: 'A été en rupture : trop tôt pour la remplacer', l: []} : null;
+}
+function conseilDit(k) { return k.t + (k.l.length ? ' ' + k.l.map(nom).join(' ou ') : '') + (k.rien ? ', ' + k.rien : ''); }
+function avisDit(c, ref) { var a = c.avis[cle(ref)]; return a && AVIS[a] ? '<span class="avis ' + e(a) + '">' + AVIS[a] + '</span>' : ''; }
 // Son prix chez ce client, sinon celui de la maison ; et l'écart avec la cuvée à remplacer
 function vaut(c, ref) { var p = prix(c, ref); return (p && p.an) || cuvee(ref)[9] || 0; }
 function compare(c, ref, autre) {
@@ -443,6 +476,23 @@ function qteDite(l, g) {
   var q = l.q, n = l.colis, t = n === 1 ? (l.bib ? q + ' BIB' : pl(q, 'unité', 'unités')) : q % n ? pl(q, 'bouteille', 'bouteilles') : pl(q / n, 'carton', 'cartons') + ' (' + q + ' bt)';
   return t + (g ? ', dont ' + pl(g, 'gratuite', 'gratuites') : '');
 }
+// « Commande <magasin> JJ-MM-AAAA.pdf » : même règle que nom_fichier() dans core/commandes.py
+function nomPdf(b) {
+  var m = b.c.nom.normalize('NFC').replace(/\u2019/g, '\'');
+  if (m === m.toUpperCase()) { m = m.toLowerCase().replace(/(^|[^0-9a-zà-öø-ÿœ])([a-zà-öø-ÿœ])/g, function (x, a, l) { return a + l.toUpperCase(); }); }
+  return 'Commande ' + m.replace(/\bintermarch[eé](?![a-zà-ÿ])/gi, 'Intermarché').replace(/[^0-9A-Za-zÀ-ÖØ-öø-ÿŒœ&.,()+'-]+/g, ' ').trim() + ' ' + dmy(b.le).replace(/\//g, '-') + '.pdf';
+}
+// La page qui fabrique le PDF (bon.js) reçoit le bon tout calculé, derrière le « # » : rien ne passe par un serveur
+function lienPdf(b) {
+  var t = calculer(b), tot = [['Total HT avant remise', montant(t.avant)]];
+  if (t.net !== t.avant) { tot.push(['Remises sur les produits', montant(t.net - t.avant)]); }
+  b.pieds.forEach(function (p, i) { tot.push([p.dit + ' (' + pourcent(p.pct / 100) + ')', montant(-t.pieds[i])]); });
+  tot.push(['Total HT après remise', montant(t.apres)]);
+  return 'bon.html#' + encodeURIComponent(JSON.stringify({f: nomPdf(b), n: b.num, j: dmy(b.le), r: b.rep || '', c: b.c.nom, v: b.c.ville || '', k: b.c.code || '', t: tot, m: b.rem || '', l: b.lignes.map(function (l, i) {
+    var x = t.lignes[i], r = remiseDite(l);
+    return [l.ref, l.nom, l.coul || '', qteDite(l, x.grat).replace(', dont', '\ndont'), montant(l.pu), r, r ? montant(x.brut) : '', montant(x.net)];
+  })}));
+}
 function lu(t) { var x = parseFloat(String(t).replace(/\s/g, '').replace(',', '.')); return isNaN(x) ? -1 : x; }
 
 // ── Qui aller voir ──
@@ -520,6 +570,25 @@ function ligne(c, detail) {
   return '<button class="cl' + (c.id === S.cid ? ' on' : '') + (fait ? ' fait' : '') + '"' + (c.id === S.cid ? ' aria-current="true"' : '') + ' data-a="client" data-v="' + c.id + '">' +
     '<span><b>' + e(c.nom) + '</b><small>' + (e(detail) || '\u00a0') + '</small>' + (p && !fait ? '<small class="att">' + pl(p, 'promo', 'promos') + ' à anticiper</small>' : '') + '</span><em>' + (fait ? '<span class="pos">Vu</span>' : evolution(c)) + '</em></button>';
 }
+// Deux apps en une : les visites, et les écrans de l'app Ventes
+function modes() {
+  return '<div class="modes" role="group" aria-label="App">' + [['visites', 'Visites'], ['ventes', 'Ventes']].map(function (x) { return choix('mode', x[0], x[1], S.mode === x[0]); }).join('') + '</div>';
+}
+function voletVentes() {
+  return '<div class="tete"><input id="vq" type="search" aria-label="Chercher un client ou une cuvée" placeholder="Client, cuvée, référence" autocomplete="off" autocorrect="off" value="' + e(Vt.V.q.vq || '') + '"></div><div class="defile" id="liste">' + Vt.menu() + '</div><button class="etat" data-a="envois" id="etat"></button>';
+}
+// D'une fiche à l'autre (client, cuvée, client…) : « retour » revient sur ses pas
+function empiler() {
+  var b = $('#corps');
+  Vt.V.pile.push({mode: S.mode, cid: S.cid, onglet: S.onglet, k: Vt.V.k, o: Vt.V.o, n: Vt.V.n, y: b ? b.scrollTop : 0});
+}
+function depiler() {
+  var x = Vt.V.pile.pop();
+  Object.assign(S, {mode: x.mode, cid: x.cid, onglet: x.onglet, ranger: false});
+  Object.assign(Vt.V, {k: x.k, o: x.o, n: x.n, sel: null});
+  rendre();
+  if ($('#corps')) { $('#corps').scrollTop = x.y; }
+}
 function volet() {
   return '<div class="tete"><button class="rep" data-a="reps"><small>Clients de</small><b>' + e(S.rep || 'Toute l\'équipe') + '</b><i aria-hidden="true">▾</i></button>' +
     '<input id="q" type="search" aria-label="Chercher un client" placeholder="Chercher un client" autocomplete="off" autocorrect="off" value="' + e(S.q) + '">' +
@@ -592,7 +661,7 @@ function ficheHtml() {
     e([ville(c), c.type, c.sit].filter(Boolean).join(' · ')) + '</p><button class="jv" data-a="jours">' + (f.jours.length ? 'Visite : ' + enMots(f.jours) : 'Jour de visite à choisir') + ' ▾</button></div>' +
     (S.onglet === 'commande' ? '' : '<button class="bt fin" data-a="onglet" data-v="commande">Commander</button>') + (v ? '' : '<button class="bt fort" data-a="debut">Démarrer la visite</button>') + '</div>';
   h += '<div class="menu" role="tablist" aria-label="Fiche du client">' + [['essentiel', 'L\'essentiel'], ['rayon', 'Rayon'], ['commande', 'Commande' + (n ? ' <span class="nbre">' + n + '</span>' : '')],
-    ['histo', 'Historique'], ['infos', 'Infos']].map(function (x) { return onglet('onglet', x[0], x[1], S.onglet === x[0], 'corps'); }).join('') +
+    ['ventes', 'Ventes'], ['histo', 'Historique'], ['infos', 'Infos']].map(function (x) { return onglet('onglet', x[0], x[1], S.onglet === x[0], 'corps'); }).join('') +
     '</div><div class="defile" id="corps" role="tabpanel" aria-labelledby="o-' + S.onglet + '"><div class="corps">' + ONGLETS[S.onglet](f, c) + '</div></div>';
   // Une seule barre en bas : celle de la commande sur son onglet, celle de la visite ailleurs
   if (S.onglet === 'commande') { return h + '<div class="visite" id="total">' + totalHtml(c.id) + '</div>'; }
@@ -604,8 +673,8 @@ function ficheHtml() {
 }
 function totalHtml(cid) {
   var b = bonDe(cid), t = calculer(b);
-  if (!b.lignes.length) { return '<span><b>Bon de commande</b><small>Touchez + à droite d\'un produit pour commencer</small></span><button class="bt fort" disabled>Relire et envoyer le PDF</button>'; }
-  return '<span><b>' + montant(t.apres) + ' HT</b><small>' + pl(b.lignes.length, 'produit', 'produits') + (t.apres !== t.avant ? ', au lieu de ' + montant(t.avant) : '') + '</small></span><button class="bt fort" data-a="relire">Relire et envoyer le PDF</button>';
+  if (!b.lignes.length) { return '<span><b>Bon de commande</b><small>Touchez + à droite d\'un produit pour commencer</small></span><button class="bt fort" disabled>Relire et faire le PDF</button>'; }
+  return '<span><b>' + montant(t.apres) + ' HT</b><small>' + pl(b.lignes.length, 'produit', 'produits') + (t.apres !== t.avant ? ', au lieu de ' + montant(t.avant) : '') + '</small></span><button class="bt fort" data-a="relire">Relire et faire le PDF</button>';
 }
 function puce(n, t, d, m, bouton) {
   return '<div class="pt-l">' + (n ? '<i class="' + n + '" role="img" aria-label="' + {u: 'urgent', w: 'à surveiller', g: 'bon signe'}[n] + '"></i>' : '') + '<div><b>' + t + '</b>' + (d ? '<p>' + d + '</p>' : '') + '</div>' +
@@ -662,10 +731,10 @@ var ONGLETS = {
       });
     }
     return '<div class="barre deux"><button class="bt fin" data-a="ajouter">Ajouter une cuvée</button><button class="bt fin" data-a="ranger">Changer l\'ordre</button></div>' + filtreRayon(f) + parRayon(f, function (x) {
-      var p = prix(c, x.ref), v = c.avis[cle(x.ref)], q = c.rot[cle(x.ref)], s = [];
+      var p = prix(c, x.ref), q = c.rot[cle(x.ref)], s = [];
       if (x.etat === 'chg' && x.par) { s.push('par ' + nom(x.par)); }
       if (p && p.an) { s.push(euros(p.an, 2)); }
-      if (v) { s.push('<span class="avis ' + e(v) + '">' + (AVIS[v] || '') + '</span>'); }
+      if (avisDit(c, x.ref)) { s.push(avisDit(c, x.ref)); }
       if (x.note) { s.push(e(x.note)); }
       return '<div class="rl"><button class="nom" data-a="cuvee" data-v="' + e(x.ref) + '">' + nom(x.ref) + '<small>' + (s.join(' · ') || '\u00a0') + '</small></button>' +
         '<span class="rot">' + (q ? nombre(q, q < 10 && q % 1 ? 1 : 0) + '<small>par mois</small>' : '') + '</span>' +
@@ -684,6 +753,7 @@ var ONGLETS = {
     }
     return h + filtreRayon(f) + (f.rayon.length ? parRayon(f, function (x) { return ligneCmd(c, x.ref, x); }) : '<p class="rien">Aucune cuvée notée en rayon chez ce client.</p>');
   },
+  ventes: function (f, c) { return Vt.client(c.id); },
   histo: function (f) {
     var l = f.notes.map(function (n) { return [n.type === 'visite' ? 'visite' : 'note', n.de || n.le, noteHtml(n)]; }).concat(f.bons.map(function (b) { return ['commande', b.le, bonLigne(b)]; }));
     l = l.filter(function (x) { return !S.f || x[0] === S.f; }).map(function (x, i) { return [x, i]; }).sort(function (a, b) { return a[0][1] < b[0][1] ? 1 : a[0][1] > b[0][1] ? -1 : a[1] - b[1]; });
@@ -725,11 +795,14 @@ var ONGLETS = {
 };
 function ligneCmd(c, ref, x) {
   var v = cuvee(ref), l = ligneDe(c.id, ref), q = l ? l.q : 0, n = colis(ref), p = prix(c, ref), pu = l ? l.pu : p && p.an ? Math.round(p.an * 100) : 0, s = [], r = e(ref), t = e(v[0]);
+  var m = c.rot[cle(ref)], k = conseil(fiche(c.id), x);
   s.push(pu ? montant(pu) : '<span class="att">prix à saisir</span>');
+  if (avisDit(c, ref)) { s.push(avisDit(c, ref)); }
   if (l && remiseDite(l)) { s.push('<span class="pos">' + remiseDite(l) + '</span>'); }
   if (x && x.etat !== 'ok') { s.push('<span class="att">' + {chg: 'à changer', rup: 'rupture en rayon', rentrer: 'à rentrer'}[x.etat] + '</span>'); }
   if (v[8]) { s.push('<span class="neg">' + e(v[8]) + '</span>'); }
-  return '<div class="rl' + (q ? ' pris' : '') + '"><button class="nom" data-a="ligne" data-v="' + r + '">' + nom(ref) + '<small>' + s.join(' · ') + '</small></button><div class="pas">' +
+  return '<div class="rl' + (q ? ' pris' : '') + '"><button class="nom" data-a="ligne" data-v="' + r + '">' + nom(ref) + '<small>' + s.join(' · ') + '</small>' + (k ? '<small class="cons' + (k.l.length || k.rien ? ' att' : '') + '">' + conseilDit(k) + '</small>' : '') + '</button>' +
+    '<span class="rot">' + (m ? nombre(m, m < 10 && m % 1 ? 1 : 0) + '<small>' + (estBib(ref) ? 'BIB' : 'bt') + '/mois</small>' : '') + '</span><div class="pas">' +
     '<button data-a="moins" data-v="' + r + '" aria-label="Moins : ' + t + '"' + (q ? '' : ' disabled') + '>−</button><b>' + (q % n ? q : q / n) + '<small>' + (n === 1 ? (estBib(ref) ? 'BIB' : q > 1 ? 'unités' : 'unité') : q % n ? 'bouteilles' : q / n > 1 ? 'cartons' : 'carton') + '</small></b>' +
     '<button data-a="plus" data-v="' + r + '" aria-label="Plus : ' + t + '"' + (v[7] === 'a' && !q ? ' disabled' : '') + '>+</button></div></div>';
 }
@@ -751,11 +824,11 @@ function rendre(garde) {
   var app = $('#app'), a = $('#liste'), b = $('#corps'), ya = a ? a.scrollTop : 0, yb = b ? b.scrollTop : 0, actif = document.activeElement, ou = $('#feuille .fond') ? null : repere(actif);
   // Des fiches arrivent pendant une recherche : on ne remplace pas le champ sous le doigt
   // … ni la liste pendant qu'on y déplace une cuvée
-  if (glisse || (garde === true && actif && (actif.id === 'q' || actif.id === 'qt'))) { etatReseau(); return; }
+  if (glisse || (garde === true && actif && /^(q|qt|vq.*)$/.test(actif.id))) { etatReseau(); return; }
   if (!S.cle || !S.paq) { app.className = ''; app.innerHTML = accueil(); return; }
   if (S.cid && !parId[S.cid]) { S.cid = null; }
-  app.className = S.cid ? 'fiche' : '';
-  app.innerHTML = '<nav class="gauche" aria-label="Clients">' + volet() + '</nav><main class="droite">' + ficheHtml() + '</main>';
+  app.className = S.mode === 'ventes' ? 'ventes' + (S.cid || Vt.V.ouvert ? ' fiche' : '') + (S.cid || Vt.V.k ? ' dessus' : '') : S.cid ? 'fiche' : '';
+  app.innerHTML = '<nav class="gauche" aria-label="' + (S.mode === 'ventes' ? 'Ventes' : 'Clients') + '">' + modes() + (S.mode === 'ventes' ? voletVentes() : volet()) + '</nav><main class="droite">' + (S.mode === 'ventes' && !S.cid ? Vt.ecran() : ficheHtml()) + '</main>';
   if (ou) { revenir(ou); }
   if ($('#liste')) { $('#liste').scrollTop = ya; }
   if ($('#corps') && garde !== 'haut') { $('#corps').scrollTop = yb; }
@@ -960,7 +1033,7 @@ function decrire(o) {
   return {note: (TYPES[o.type] || 'Note') + ' : ' + (o.txt || '') + (o.suivi ? '\nÀ relancer le ' + dmy(o.suivi) : ''), relance: 'Relance faite', contact: 'Contact : ' + [o.role, o.name, o.phone, o.email, o.notes].filter(Boolean).join(' · '),
     etat: n + ' : ' + ETATS[o.etat] + (o.par ? ', par ' + cuvee(o.par)[0] : ''), ajout: 'Ajout : ' + n, retrait: 'Retrait : ' + n, echange: 'Échange : ' + n + ' par ' + (o.par ? cuvee(o.par)[0] : ''),
     place: 'Changée de place : ' + n, jours: 'Jour de visite : ' + (enMots(o.jours || []) || 'aucun'), visite: 'Visite du ' + dmy(o.debut) + (o.txt ? ' : ' + o.txt : '') + (o.suivi ? '\nÀ relancer le ' + dmy(o.suivi) : ''),
-    commande: 'Bon de commande ' + numBon(o) + ' : ' + montant(o.apres) + ' HT, ' + pl((o.lignes || []).length, 'produit', 'produits') + ', pour ' + (o.mails || []).join(', ')}[o.k];
+    commande: 'Bon de commande ' + numBon(o) + ' : ' + montant(o.apres) + ' HT, ' + pl((o.lignes || []).length, 'produit', 'produits') + ((o.mails || []).length ? ', pour ' + o.mails.join(', ') : ', PDF à envoyer à la main')}[o.k];
 }
 function feuilleEnvois() {
   var att = S.ops.filter(function (o) { return o.parti && !o.refus; }).length, tard = S.ops.some(function (o) { return o.parti && !o.refus && instant() - o.parti > 6e5; });
@@ -1003,16 +1076,18 @@ function feuilleRelire() {
   b.c = fiche(S.cid).c;
   b.le = jour();
   if (x.mails === undefined) { x.mails = S.mails; }
-  feuille('Relire avant l\'envoi', papier(b, t, true) + '<p class="petit">Touchez un produit pour le corriger.</p><label for="rem">Remarque sur le bon (facultatif)</label><textarea id="rem" style="min-height:70px" placeholder="Livraison, horaires, référence du magasin">' + e(b.rem) + '</textarea>' +
-    '<label for="mails">Envoyer le PDF à</label><input id="mails" type="email" multiple autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="commandes@exemple.fr" value="' + e(x.mails) + '" aria-describedby="err">' +
-    '<p class="petit">Plusieurs adresses : séparez-les par une virgule.' + (S.paq.mail === false ? ' <span class="att">L\'envoi par mail n\'est pas encore réglé dans l\'app Ventes : le bon y sera gardé, et partira dès que ce sera fait.</span>' : '') + '</p>' +
-    '<p class="erreur" id="err" role="alert"></p><div class="duo"><button class="bt fin" data-a="fermer">' + (x.retour ? 'Retour' : 'Continuer la saisie') + '</button><button class="bt fort" data-a="commander">Envoyer le PDF</button></div>', 'large');
+  feuille('Relire le bon', papier(b, t, true) + '<p class="petit">Touchez un produit pour le corriger.</p><label for="rem">Remarque sur le bon (facultatif)</label><textarea id="rem" style="min-height:70px" placeholder="Livraison, horaires, référence du magasin">' + e(b.rem) + '</textarea>' +
+    (S.paq.main && S.paq.mail === false ? '' : '<label for="mails">Envoi direct par l\'app Ventes, à</label><input id="mails" type="email" multiple autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="commandes@exemple.fr" value="' + e(x.mails) + '" aria-describedby="err">' +
+      '<p class="petit">Plusieurs adresses : séparez-les par une virgule.' + (S.paq.mail === false ? ' <span class="att">L\'envoi par mail n\'est pas encore réglé dans l\'app Ventes : le bon y sera gardé, et partira dès que ce sera fait.</span>' : '') + '</p>' +
+      '<button class="bt fin large" data-a="commander">Envoyer à cette adresse</button>') +
+    '<p class="erreur" id="err" role="alert"></p><div class="duo"><button class="bt fin" data-a="fermer">' + (x.retour ? 'Retour' : 'Continuer la saisie') + '</button>' + (S.paq.main ? '<button class="bt fort" data-a="commander" data-v="main">Enregistrer et faire le PDF</button>' : '') + '</div>', 'large');
 }
 function feuilleBon() {
   var b = fiche(S.cid).bons.filter(function (x) { return x.id === S.feuille.id; })[0];
   if (!b) { fermer(); return; }
   b = Object.assign({}, b, {c: fiche(S.cid).c});
-  feuille('Bon ' + e(b.num), '<p class="' + ({envoye: 'pos', echec: 'neg', doute: 'neg'}[b.etat] || 'att') + '" style="margin-bottom:12px">' + e(b.dit) + '</p>' + papier(b, calculer(b)) +
+  feuille('Bon ' + e(b.num), '<p class="' + ({envoye: 'pos', echec: 'neg', doute: 'neg'}[b.etat] || 'att') + '" style="margin-bottom:12px">' + e(b.dit) + '</p>' +
+    '<a class="bt fort large" href="' + e(lienPdf(b)) + '" target="_blank" rel="noopener">PDF : l\'ouvrir et l\'envoyer avec Gmail</a><p class="petit">' + e(nomPdf(b)) + '</p>' + papier(b, calculer(b)) +
     ({echec: 1, doute: 1}[b.etat] ? '<p class="petit">Dans l\'app Ventes, Gérer, Administration, iPad : « Bons de commande » permet de le renvoyer.</p>' : '') +
     '<div class="duo"><button class="bt fin" data-a="reprendre" data-v="' + e(b.id) + '">Recommander la même chose</button><button class="bt fort" data-a="fermer">Fermer</button></div>', 'large');
 }
@@ -1024,7 +1099,7 @@ function feuilleLigne() {
   function pas(id, val, t) {
     return '<div class="pas grand"><button data-a="bouger" data-v="' + id + '-" aria-label="Moins, ' + t + '">−</button><input id="' + id + '" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="' + t + '" value="' + val + '"><button data-a="bouger" data-v="' + id + '+" aria-label="Plus, ' + t + '">+</button><span>' + t + '</span></div>';
   }
-  feuille(nom(x.ref), '<p class="petit" style="margin-top:0">' + e(['code ' + x.ref, v[4], v[3]].filter(Boolean).join(' · ')) + '</p>' + (v[8] ? '<p class="neg">' + e(v[8]) + '</p>' : '') +
+  feuille(nom(x.ref), '<p class="petit" style="margin-top:0">' + e(['code ' + x.ref, v[4], v[3]].filter(Boolean).join(' · ')) + '</p>' + (v[8] ? '<p class="neg">' + e(v[8]) + '</p>' : '') + tourneDit(x.ref) +
     '<h3>Quantité livrée, gratuites comprises</h3>' + (n === 1 ? pas('l-c', l.q, estBib(x.ref) ? 'BIB' : 'unités') : '<div class="cote">' + pas('l-c', Math.floor(l.q / n), 'cartons de ' + n) + pas('l-b', l.q % n, 'bouteilles en plus') + '</div>') +
     '<div class="cote"><div><label for="l-p">Prix HT ' + (n === 1 ? 'l\'unité' : 'la bouteille') + '</label><input id="l-p" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" value="' + (l.pu ? nombre(l.pu / 100, 2) : '') + '" aria-describedby="l-dp"><p class="petit" id="l-dp">' + (p && p.an ? 'Son tarif : ' + euros(p.an, 2) : '<span class="att">Pas dans son tarif' + (v[9] ? ', souvent vendu ' + euros(v[9], 2) : '') + '</span>') + '</p></div>' +
     '<div><label for="l-r">Remise en %</label><input id="l-r" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="' + (l.pct ? nombre(l.pct / 10, l.pct % 10 ? 1 : 0) : '') + '"></div></div>' +
@@ -1033,6 +1108,15 @@ function feuilleLigne() {
     (x.autre ? '<div class="cote"><div><label for="l-x">Payées</label><input id="l-x" type="text" inputmode="numeric" autocomplete="off" value="' + (l.offre ? l.offre[0] : '') + '"></div><div><label for="l-y">Offertes</label><input id="l-y" type="text" inputmode="numeric" autocomplete="off" value="' + (l.offre ? l.offre[1] : '') + '"></div></div>' : '') +
     '<div class="bilan" id="l-dit" role="status">' + ligneDite(l) + '</div><button class="plus" data-a="partout"' + (l.pct || l.offre ? '' : ' hidden') + '>Mettre cette remise sur toute la commande</button>' +
     '<div class="duo"><button class="bt fin neg" data-a="oter">Retirer du bon</button><button class="bt fort" data-a="fermer">Terminé</button></div>');
+}
+// Dans la fenêtre d'un produit : ce qu'il vend ici, et par quoi le remplacer
+function tourneDit(ref) {
+  var f = fiche(S.cid), x = f.rayon.filter(function (r) { return cle(r.ref) === cle(ref); })[0], m = f.c.rot[cle(ref)], k = conseil(f, x);
+  var s = [m ? nombre(m, 1) + (estBib(ref) ? ' BIB' : ' bt') + ' par mois ici' : '', avisDit(f.c, ref)].filter(Boolean).join(' · ');
+  return (s ? '<p>' + s + '</p>' : '') + (!k ? '' : k.l.length ? '<h3>' + k.t + '</h3>' + k.l.map(function (r) {
+    var w = cuvee(r);
+    return '<div class="ct"><div><b>' + nom(r) + '</b><small>' + e([w[4], w[3], compare(f.c, r, ref)].filter(Boolean).join(' · ')) + '</small></div><button class="bt fin" data-a="plutot" data-v="' + e(r) + '" aria-label="Commander ' + e(w[0]) + ' à la place">Commander à la place</button></div>';
+  }).join('') : '<p class="petit' + (k.rien ? ' att' : '') + '">' + conseilDit(k) + '</p>');
 }
 function ligneDite(l) {
   var n = colis(l.ref), g = gratuites(l.q, n, l.offre), t = calculer({lignes: [{q: l.q, pu: l.pu, pct: l.pct, offre: l.offre, colis: n}], pieds: []});
@@ -1066,6 +1150,7 @@ function feuilleJours() {
 }
 function feuillePromos() { feuille('À anticiper, ' + dateDe(jourVu()).toLowerCase(), '<p class="petit" style="margin-top:0">Promotions faites l\'an dernier, dont la date anniversaire tombe dans moins de 2 semaines.</p>' + promosHtml()); }
 var FEUILLES = {ajout: feuilleAjout, fin: feuilleFin, relire: feuilleRelire, ligne: feuilleLigne, bon: feuilleBon, cuvee: feuilleCuvee, jours: feuilleJours, promos: feuillePromos, envois: feuilleEnvois, note: feuilleNote};
+Object.assign(FEUILLES, Vt.feuilles);
 // Une fenêtre ouverte depuis une autre y ramène en se fermant
 function ouvre(x) { if (S.feuille) { x.retour = S.feuille; } S.feuille = x; FEUILLES[x.type](); }
 function retour() {
@@ -1096,12 +1181,26 @@ var ACTIONS = {
   sansjour: function (v) { S.sansjour = !!v; rendre(); },
   prio: function () { S.prio = !S.prio; rendre(); },
   promos: function () { S.feuille = {type: 'promos'}; feuillePromos(); },
+  mode: function (v) {
+    if (v === S.mode) { return; }
+    Object.assign(S, {mode: v, cid: v === 'visites' ? S.laisse || null : null, laisse: v === 'ventes' ? S.cid : null, ranger: false});
+    Object.assign(Vt.V, {pile: [], ouvert: false, k: ''});
+    rendre('haut');
+  },
   client: function (v) {
     if (S.feuille) { venuDe = null; fermer(); }
+    if (!parId[v]) { toast('Ce client n\'a pas de fiche sur l\'iPad.'); return; }
+    if (S.mode === 'ventes') { empiler(); } else { Vt.V.pile = []; }
     Object.assign(S, {cid: +v, onglet: 'essentiel', qt: '', coul: '', ray: '', f: '', pli: '', tout: false, ranger: false});
     rendre('haut');
   },
-  retour: function () { S.cid = null; S.ranger = false; rendre(); },
+  retour: function () {
+    if (Vt.V.pile.length) { depiler(); return; }
+    Object.assign(Vt.V, {ouvert: false, k: ''});
+    S.cid = null;
+    S.ranger = false;
+    rendre();
+  },
   onglet: function (v) { S.onglet = v; S.ranger = false; rendre('haut'); },
   tout: function () { S.tout = !S.tout; rendre(); },
   plier: function (v) { S.pli = S.pli === v ? '' : v; rendre(); },
@@ -1167,19 +1266,38 @@ var ACTIONS = {
     garderReste();
     toast(remiseDite(l) + ' sur ' + pl(t.length, 'produit', 'produits') + '.');
   },
+  // Même quantité, de l'autre cuvée ; le rayon ne change pas, il se règle dans « Rayon »
+  plutot: function (v) {
+    var a = ligneDe(S.cid, S.feuille.ref, true), b = ligneDe(S.cid, v, true);
+    if (!b.q) { b.q = a.q || colis(v); }
+    a.q = 0;
+    S.feuille = {type: 'ligne', ref: v, retour: S.feuille.retour};
+    garderReste();
+    feuilleLigne();
+    $('#feuille .defile').scrollTop = 0;
+    $('#titre').focus();
+  },
   oter: function () { ligneDe(S.cid, S.feuille.ref, true).q = 0; retour(); },
   pied: function () { var d = brouillonDe(S.cid); d.pied = !d.pied; S.cmd[S.cid] = d; garderReste(); rendre(); },
   relire: function () { ouvre({type: 'relire'}); },
   bon: function (v) { S.feuille = {type: 'bon', id: v}; feuilleBon(); },
-  commander: function () {
-    var b = bonDe(S.cid), t = calculer(b), m = val('mails').split(/[,;\s]+/).filter(Boolean), o;
+  // v = « main » : le bon est enregistré, son PDF s'ouvre sur l'iPad et le commercial l'envoie lui-même
+  commander: function (v) {
+    var b = bonDe(S.cid), t = calculer(b), m = v ? [] : val('mails').split(/[,;\s]+/).filter(Boolean), o;
     var sansPrix = b.lignes.filter(function (l) { return !l.pu; }), faux = m.filter(function (a) { return !/^[^@\s,;<>"]+@[^@\s,;<>"]+\.[^@\s.,;<>"]{2,}$/.test(a) || !/^[!-~]+$/.test(a); });
-    var x = sansPrix.length ? 'Il manque le prix de : ' + sansPrix.map(function (l) { return l.nom; }).join(', ') + '.' : !m.length ? 'Indiquez l\'adresse mail qui reçoit le bon.' : faux.length ? 'Adresse mail non valide : ' + faux[0] : '';
+    var x = sansPrix.length ? 'Il manque le prix de : ' + sansPrix.map(function (l) { return l.nom; }).join(', ') + '.' : v ? '' : !m.length ? 'Indiquez l\'adresse mail qui reçoit le bon.' : faux.length ? 'Adresse mail non valide : ' + faux[0] : '';
     if (x) { $('#err').textContent = x; if (!sansPrix.length) { $('#mails').focus(); } return; }
-    S.mails = m.join(', ');
+    if (!v) { S.mails = m.join(', '); }
     o = saisir(S.cid, 'commande', {lignes: b.lignes, pieds: b.pieds, rem: b.rem, rep: b.rep, mails: m, avant: t.avant, apres: t.apres});
     delete S.cmd[S.cid];
     garderReste();
+    if (v) {
+      rendre();
+      S.feuille = {type: 'bon', id: o.id};
+      feuilleBon();
+      toast('Bon ' + numBon(o) + ' enregistré.', o.id);
+      return;
+    }
     retour();
     toast('Bon ' + numBon(o) + ' enregistré, il part à ' + S.mails + '.', o.id);
   },
@@ -1297,14 +1415,16 @@ var ACTIONS = {
   },
   oublier: function () { S.cle = null; garder('cle', null); rendre(); }
 };
+Object.assign(ACTIONS, Vt.actions);
+Vt.brancher({S: S, e: e, point: point, phrase: phrase, trouve: trouve, onglet: onglet, dmy: dmy, jour: jour, feuille: feuille, fermer: fermer, rendre: rendre, empiler: empiler, connu: function (id) { return !!parId[id]; }});
 // Le code n'est gardé que s'il ouvre la boîte aux lettres et que les fiches se lisent avec lui
 function essayer(puis) {
-  var c = val('code'), avant = S.cle, tag = S.etag;
+  var c = val('code'), avant = S.cle, tag = S.etag, tagv = S.etagv;
   function dire(t) { if ($('#err')) { $('#err').textContent = t; } }
   if (c.replace(/[^a-zA-Z0-9]/g, '').length !== 20) { dire('Le code compte 20 lettres et chiffres.'); return; }
   dire('Vérification…');
   cleDuCode(c).then(acces).then(function (k) {
-    return Promise.resolve(enCours).then(mesurer).then(function () { S.cle = k; S.etag = ''; return recevoir(); }).then(function () {
+    return Promise.resolve(enCours).then(mesurer).then(function () { S.cle = k; S.etag = S.etagv = ''; return recevoir(); }).then(function () {
       if (!S.etag) { throw new Error('vide'); }
       S.reseau = 'ok';
       S.dernier = heure();
@@ -1314,6 +1434,7 @@ function essayer(puis) {
   }).catch(function (x) {
     S.cle = avant;
     S.etag = tag;
+    S.etagv = tagv;
     dire({refuse: 'Ce code n\'est pas reconnu.', vide: 'Les fiches ne sont pas encore prêtes : réessayez dans une minute, app Ventes ouverte.', portail: 'Internet ne répond pas : wifi à valider dans Safari ?',
       format: 'L\'app Ventes et l\'iPad n\'ont pas la même version.', cle: 'Les fiches sont arrivées abîmées, réessayez.', relais: 'GitHub refuse l\'échange, réessayez plus tard.'}[x.message] ||
       (navigator.onLine === false || x.message === 'lent' ? 'Pas de réseau, réessayez.' : x instanceof TypeError ? 'Internet ne répond pas : wifi à valider dans Safari ?' : 'Installation impossible : ' + x.message));
@@ -1332,6 +1453,7 @@ document.addEventListener('click', function (ev) {
 });
 document.addEventListener('input', function (ev) {
   var i = ev.target.id, v = ev.target.value;
+  if (/^vq/.test(i)) { Vt.chercher(i, v); }
   if (i === 'q') { S.q = v; $('#liste').innerHTML = listeHtml(); }
   if (i === 'qt') { S.qt = v; var f = fiche(S.cid); $('#prix').innerHTML = prixHtml(f, f.c, S.paq.grilles[f.c.grille]); }
   if (i === 'qa') { S.feuille.q = v; $('#la').innerHTML = ajoutListe(v); }
@@ -1371,7 +1493,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.ready.then(function () { S.garde = true; etatReseau(); });
 }
 
-Promise.all([lire('cle'), lire('paquet'), lire('ops'), lire('reste')]).then(function (r) {
+Promise.all([lire('cle'), lire('paquet'), lire('ops'), lire('reste'), lire('ventes')]).then(function (r) {
   var vus = {}, double = [], x = r[3] || {};
   try { double = JSON.parse(localStorage.getItem('ops') || '[]'); } catch (z) { double = []; }
   S.cle = r[0] || null;
@@ -1388,6 +1510,7 @@ Promise.all([lire('cle'), lire('paquet'), lire('ops'), lire('reste')]).then(func
   S.mails = x.mails || '';
   S.hui = jour();
   if (r[1]) { S.etag = r[1].etag; poser(r[1].p); }
+  if (r[4]) { S.etagv = r[4].etag; Vt.poser(r[4].p); }
   if (S.visite && parId[S.visite.c]) { S.cid = S.visite.c; }
   rendre();
   synchroniser();
