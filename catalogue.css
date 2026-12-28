@@ -1,0 +1,76 @@
+/* Le catalogue 2027 sans tarifs (catalogue.js). Les variables de l'app Ventes (thème clair ou sombre) sont absentes de l'iPad, qui prend la couleur écrite après. */
+.c27 { --c27-fond: var(--bg-app, #140d10); --c27-texte: var(--text-100, #f4ede4); --c27-champ: var(--bg-input, #1f1519); --c27-trait: var(--border, rgba(240,214,190,.2));
+  --c27-accent: #a8325a; color: var(--c27-texte); }
+.c27 *, .c27 *::before { box-sizing: border-box; }
+.c27 h1, .c27 h2, .c27 p, .c27 dl, .c27 dd { margin: 0; }
+.c27 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: center; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+.c27 button:focus-visible, .c27 input:focus-visible, .c27 select:focus-visible { outline: 2px solid #f0a3b8; outline-offset: 2px; }
+.c27-corps:focus { outline: 0; }
+.c27-cache { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.c27-pt { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-left: 7px; vertical-align: 1px; }
+
+.c27-tete { display: flex; flex-wrap: wrap; align-items: center; padding: 14px 0 6px; }
+.c27 .c27-tete > * { margin: 0 12px 8px 0; }
+.c27 h1 { font-size: 21px; font-weight: 600; line-height: 1.2; }
+.c27-bt { min-height: 44px; padding: 0 16px !important; border: 1px solid var(--c27-trait) !important; border-radius: 10px; }
+.c27-choix { display: flex; flex-wrap: wrap; }
+.c27 .c27-choix button { min-height: 44px; margin: 0 6px 0 0; padding: 0 14px; border-radius: 99px; border: 1px solid var(--c27-trait); }
+.c27-choix [aria-pressed="true"] { background: var(--c27-accent); border-color: var(--c27-accent); color: #fff; font-weight: 600; }
+.c27-q { flex: 1 1 44%; } .c27-s { flex: 1 1 40%; }
+.c27-q input, .c27-s select { width: 100%; height: 44px; min-height: 44px; margin: 0; padding: 0 12px; font: inherit; font-size: 16px; color: inherit; background: var(--c27-champ); border: 1px solid var(--c27-trait); border-radius: 10px; -webkit-appearance: none; appearance: none; }
+.c27-s select { padding-right: 34px; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%); background-size: 6px 6px; background-position: right 19px center, right 13px center; background-repeat: no-repeat; }
+
+.c27-corps h2 { display: flex; align-items: baseline; margin: 20px 0 12px; padding: 0 0 7px; border-bottom: 2px solid; font-size: 19px; font-weight: 600; line-height: 1.25; }
+.c27-corps h2:first-child { margin-top: 4px; }
+.c27-corps h2 small { margin-left: auto; padding-left: 14px; font-size: 14px; font-weight: 400; opacity: .75; white-space: nowrap; }
+.c27-g { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); grid-gap: 12px; }
+.c27 .c27-k { position: relative; display: flex; flex-direction: column; padding: 12px 8px 13px; border: 1px solid var(--c27-trait); border-radius: 12px; background: #fff; color: #2b1a20; text-align: center; }
+.c27 .c27-k:active { opacity: .8; }
+.c27-im { display: flex; align-items: center; justify-content: center; height: 236px; margin-bottom: 9px; }
+.c27-im img { display: block; max-width: 100%; max-height: 100%; }
+.c27-n { font-size: 14px; font-weight: 700; line-height: 1.25; } .c27-n .c27-pt { width: 9px; height: 9px; margin-left: 5px; }
+.c27-d { margin-top: 3px; font-size: 13px; line-height: 1.25; color: #6d5a60; }
+.c27-sg { display: block; } .c27-k .c27-sg { position: absolute; top: 9px; left: 9px; text-align: left; }
+.c27-sg b { display: inline-block; margin: 0 5px 4px 0; padding: 3px 8px; border-radius: 99px; background: var(--c27-accent); color: #fff; font-size: 12px; font-weight: 600; line-height: 1.3; }
+.c27-sg .c27-bio { background: #2f6b3c; }
+.c27-vide { padding: 60px 20px; text-align: center; line-height: 1.6; } .c27-vide .c27-bt { margin-top: 14px; }
+.c27-sans { visibility: hidden; }
+
+/* La fiche : une page blanche, comme le catalogue papier */
+.c27-f { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 5; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; background: #fff; color: #2b1a20; font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; }
+.c27-page { flex: 1; min-height: 0; display: flex; width: 100%; max-width: 1180px; margin: 0 auto; }
+.c27-photo { flex: 0 0 46%; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 26px 10px 10px 26px; }
+.c27-photo img { display: block; max-width: 100%; max-height: 100%; width: auto; height: 100%; object-fit: contain; }
+.c27-txt { flex: 1; min-width: 0; padding: 28px 64px 12px 20px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.c27-logo { display: block; height: 66px; width: auto; max-width: 230px; object-fit: contain; object-position: left center; margin-bottom: 14px; }
+.c27-a { font-size: 17px; color: #8a2346; font-weight: 600; }
+.c27-f h2 { margin: 4px 0 10px; font-size: 32px; font-weight: 700; line-height: 1.15; } .c27-f h2 .c27-pt { width: 17px; height: 17px; margin-left: 11px; vertical-align: 2px; }
+.c27-f .c27-sg b { padding: 4px 12px; font-size: 14px; }
+.c27-ds { margin: 6px 0 14px !important; font-size: 19px; line-height: 1.45; }
+.c27-f dl { display: grid; grid-template-columns: 112px 1fr; grid-gap: 6px 14px; padding-top: 12px; border-top: 1px solid #e6dcdf; }
+.c27-f dt { color: #6d5a60; } .c27-f dd { min-width: 0; }
+.c27-med { display: flex; flex-wrap: wrap; margin-top: 12px !important; } .c27-med img { height: 72px; width: auto; margin: 0 14px 8px 0; }
+.c27-f nav { flex: none; display: flex; align-items: center; justify-content: center; padding: 6px 0 14px; color: #6d5a60; }
+.c27-f nav span { min-width: 110px; text-align: center; }
+.c27-f nav button { width: 76px; height: 48px; border: 1px solid #d9ccd0; border-radius: 12px; font-size: 30px; line-height: 1; color: #2b1a20; } .c27-f nav button:active { background: #f6eff1; }
+.c27-f nav button:disabled { opacity: .3; }
+.c27-f .c27-x { position: absolute; top: 12px; right: 14px; width: 48px; height: 48px; border-radius: 50%; background: #f3eaed; font-size: 30px; line-height: 1; }
+.c27-f button:focus-visible { outline-color: #8a2346; }
+@media (prefers-reduced-motion: no-preference) {
+  .c27-av { animation: c27-av .22s cubic-bezier(.22, 1, .36, 1); } .c27-ar { animation: c27-ar .22s cubic-bezier(.22, 1, .36, 1); }
+}
+@keyframes c27-av { from { opacity: 0; transform: translateX(28px); } } @keyframes c27-ar { from { opacity: 0; transform: translateX(-28px); } }
+@media (max-width: 900px) and (orientation: portrait) {
+  .c27-page { display: block; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .c27-photo { height: 46vh; padding: 16px 0 0; } .c27-txt { padding: 14px 34px 14px; overflow: visible; }
+  .c27-logo { height: 56px; margin-bottom: 12px; }
+}
+@media (max-width: 600px) {
+  .c27 .c27-choix button { margin-bottom: 6px; }
+  .c27-txt { padding: 12px 20px; } .c27-f h2 { font-size: 26px; } .c27-ds { font-size: 17px; } .c27-f dl { grid-template-columns: 96px 1fr; }
+  .c27-g { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); } .c27-q, .c27-s { flex-basis: 100%; } .c27-im { height: 200px; }
+}
+/* Sur l'iPad, le catalogue couvre tout l'écran : le client n'y voit ni menu ni chiffre */
+#catalogue .c27 { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 90; display: flex; flex-direction: column; background: var(--c27-fond); }
+#catalogue .c27-tete { flex: none; padding: 10px 6px 2px 16px; border-bottom: 1px solid var(--c27-trait); }
+#catalogue .c27-corps { flex: 1; min-height: 0; padding: 12px 16px 26px; overflow-y: auto; -webkit-overflow-scrolling: touch; }

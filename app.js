@@ -9,6 +9,7 @@
 if (window.top !== window.self) { return; }
 
 var API = 'https://api.github.com/repos/', FORMAT = 1;
+var VERSION = 'visites-8ba08224d96c';    // écrit par outils/visites_installer.py, comme dans sw.js
 var ETATS = {ok: 'OK', chg: 'À changer', rup: 'Rupture', rentrer: 'À rentrer'};
 var SUIVANT = {ok: 'chg', chg: 'rup', rup: 'rentrer', rentrer: 'ok'};
 var AVIS = {tourne: 'tourne bien', surveiller: 'à surveiller', progres: 'en progrès', faible: 'ne tourne pas', tot: 'trop tôt pour juger',
@@ -210,6 +211,8 @@ function synchroniser() {
   }).then(function (panne) { return insister(recevoir).then(function () { if (panne) { throw panne; } }); }).then(function () {
     S.reseau = 'ok';
     S.dernier = heure();
+    majApp();
+    visuels();
     return garderReste().then(function () { return true; });
   }).catch(function (x) {
     // En HTTPS, un wifi pas encore validé coupe l'échange sans rien dire : connecté, mais l'appel échoue
@@ -218,6 +221,70 @@ function synchroniser() {
     return false;
   }).then(function (r) { enCours = null; etatReseau(); return r; });
   return enCours;
+}
+// La nouvelle version de l'app, installée par la page elle-même : sous iOS 12, le service worker peut rester sur l'ancienne pendant des jours.
+// Tout est téléchargé et vérifié à part ; sw.js ne sert la nouvelle version qu'une fois complète
+var maj = {vue: 0, prete: '', cours: false};
+function neuf(f, o) {
+  return fetch(f + '?neuf=' + instant(), Object.assign({cache: 'no-store', redirect: 'error'}, o)).then(function (r) { if (!r.ok) { throw new Error(f); } return r; });
+}
+function majApp() {
+  if (maj.cours || maj.prete || !window.caches || instant() - maj.vue < 3e5) { return; }
+  maj.cours = true;
+  neuf('sw.js').then(function (r) { return r.text(); }).then(function (t) {
+    var v = /VERSION = '(visites-[0-9a-f]{12})'/.exec(t), re = /'([^']+)': '(sha256-[^']+)'/g, l = [], m;
+    maj.vue = instant();
+    if (!v || v[1] === VERSION) { return null; }
+    while ((m = re.exec(t))) { l.push([m[1], m[2]]); }
+    if (l.length < 5) { return null; }
+    return caches.open(v[1]).then(function (c) {
+      return Promise.all(l.map(function (x) {
+        return neuf(x[0], {integrity: x[1]}).then(function (r) {
+          return r.arrayBuffer().then(function (b) { return c.put(x[0], new Response(b, {headers: {'Content-Type': r.headers.get('Content-Type') || ''}})); });
+        });
+      }));
+    }).then(function () { return caches.open('choix'); }).then(function (c) { return c.put('version', new Response(v[1])); }).then(function () {
+      maj.prete = v[1];
+      if ($('.nav')) { rendre(true); }
+      return caches.keys();
+    }).then(function (k) { return Promise.all(k.filter(function (x) { return x.indexOf('visites-') === 0 && x !== VERSION && x !== v[1]; }).map(function (x) { return caches.delete(x); })); });
+  }).catch(function () { maj.vue = instant() - 24e4; }).then(function () { maj.cours = false; });
+}
+// Le catalogue à montrer aux clients : ses textes sont dans l'app, ses images arrivent une fois pour toutes avec du réseau (9 Mo)
+var vis = {n: 0, sur: 0, cours: false, fini: false}, cat27 = null;
+function catalogue() { return cat27 ? Promise.resolve(cat27) : fetch('catalogue-2027.json').then(function (r) { if (!r.ok) { throw new Error('catalogue'); } return r.json(); }).then(function (d) { cat27 = d; return d; }); }
+function visuels() {
+  if (vis.cours || vis.fini || !window.caches) { return; }
+  vis.cours = true;
+  Promise.all([catalogue(), caches.open('visuels')]).then(function (r) {
+    var l = Catalogue.images(r[0]), c = r[1];
+    return c.keys().then(function (k) {
+      var la = {}, manque;
+      k.forEach(function (q) { la[q.url.split('/catalogue/')[1]] = 1; });
+      manque = l.filter(function (f) { return !la[f]; });
+      Object.assign(vis, {sur: l.length, n: l.length - manque.length});
+      function suite() {
+        var f = manque.shift();
+        if (!f) { return Promise.resolve(); }
+        return fetch('catalogue/' + f, {redirect: 'error'}).then(function (x) {
+          if (!x.ok || !/^image\//.test(x.headers.get('Content-Type') || '')) { throw new Error(f); }
+          return c.put('catalogue/' + f, x);
+        }).then(function () { vis.n++; return suite(); });
+      }
+      return Promise.all([suite(), suite(), suite()]).then(function () {
+        vis.fini = true;
+        return Promise.all(Object.keys(la).filter(function (f) { return l.indexOf(f) < 0; }).map(function (f) { return c.delete('catalogue/' + f); }));
+      });
+    });
+  }).catch(function () {}).then(function () { vis.cours = false; });
+}
+function ouvrirCatalogue() {
+  var ou = $('#catalogue'), avant = document.activeElement;
+  catalogue().then(function (d) {
+    if (ou.firstChild) { return; }
+    Catalogue.monter(ou, {donnees: d, base: 'catalogue/', fermer: function () { ou.innerHTML = ''; if (avant && avant.focus && document.body.contains(avant)) { avant.focus(); } }});
+    $('#catalogue .c27-corps').focus();
+  }).catch(function () { toast('Le catalogue n\'est pas encore sur l\'iPad : rouvrez-le avec du réseau.'); });
 }
 function envoyer() {
   // Envoyée depuis deux jours sans être reprise : renvoyée, au cas où (l'app Ventes ne reprend jamais deux fois la même)
@@ -592,6 +659,7 @@ function ligne(c, detail) {
 // Importer, Administration). Déplié à côté des écrans de ventes, étroit à côté des visites et quand l'iPad est debout.
 var ICONES = {
   visites: '<rect x="4" y="5.5" width="16" height="14.5" rx="2.2"/><path d="M4 10.5h16M8.5 3.5v4M15.5 3.5v4M8.5 15l2.3 2.2 4.4-4.2"/>',
+  montrer: '<path d="M7 3.8h2.6v4.4c0 1.5 1.7 2 1.7 4.4V19a1.2 1.2 0 0 1-1.2 1.2H6.5A1.2 1.2 0 0 1 5.3 19v-6.4c0-2.4 1.7-2.9 1.7-4.4zM5.3 13.5h6M14.8 8.5h5.4M14.8 12.5h5.4M14.8 16.5h3.6"/>',
   accueil: '<path d="M4 11.2 12 4.8l8 6.4M6 9.8V19h4.2v-5h3.6v5H18V9.8"/>',
   clients: '<circle cx="9" cy="8.5" r="3"/><path d="M3.5 18.5c.2-3 2.4-4.6 5.5-4.6s5.3 1.6 5.5 4.6zM15.3 5.7a3 3 0 0 1 0 5.6M17 14.3c2.1.6 3.4 2 3.5 4.2"/>',
   perf: '<path d="M5 20v-3.5M10 20v-6M15 20v-4.5M20 20v-8M4 11.5l5.2-5.2 4.3 4.2L20 4"/>',
@@ -603,7 +671,7 @@ var ICONES = {
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>'
 };
 // [clé, nom, nom court quand le menu est étroit]
-var MENU = [['Terrain', [['visites', 'Visites', 'Visites']]],
+var MENU = [['Terrain', [['visites', 'Visites', 'Visites'], ['montrer', 'Catalogue 2027', 'Vins 2027']]],
   ['Suivre', [['accueil', 'Accueil', 'Accueil'], ['clients', 'Clients', 'Clients'], ['perf', 'Performances', 'Perf.']]],
   ['Cuvées', [['cuvees', 'Ventes par cuvée', 'Cuvées'], ['tendance', 'Analyse tendance', 'Tendance'], ['produits', 'Catalogue', 'Catalogue']]],
   ['Gérer', [['accords', 'Accords et objectifs', 'Accords'], ['tarifs', 'Tarifs', 'Tarifs']]]];
@@ -621,9 +689,9 @@ function menu() {
       return '<h2>' + g[0] + '</h2>' + g[1].map(function (x) {
         var n = x[0] === 'clients' && perdus ? compte(perdus, pl(perdus, 'client perdu', 'clients perdus'), '') : x[0] === 'accords' && rfa ? compte(rfa[1], rfa[1] + ' RFA à confirmer', 'or') :
           x[0] === 'visites' && S.visite ? compte('en cours', 'visite en cours', 'cours') : '';
-        return '<button data-a="' + (x[0] === 'visites' ? 'mode' : 'v-ecran') + '" data-v="' + x[0] + '"' + (x[0] === ici ? ' class="on" aria-current="page"' : '') + '>' + icone(x[0]) + '<span class="n">' + x[1] + '</span><span class="c">' + x[2] + '</span>' + n + '</button>';
+        return '<button data-a="' + (x[0] === 'visites' ? 'mode' : x[0] === 'montrer' ? 'montrer' : 'v-ecran') + '" data-v="' + x[0] + '"' + (x[0] === ici ? ' class="on" aria-current="page"' : '') + '>' + icone(x[0]) + '<span class="n">' + x[1] + '</span><span class="c">' + x[2] + '</span>' + n + '</button>';
       }).join('');
-    }).join('') + '</div>' + (S.mode === 'ventes' ? '<button class="etat" data-a="envois" id="etat"></button>' : '') + '</nav>' + (large ? '<button class="voile" data-a="menu" aria-label="Fermer le menu"></button>' : '');
+    }).join('') + '</div>' + (maj.prete ? '<button class="maj" data-a="maj"><b>Nouvelle version</b><span> · toucher pour l\'installer</span></button>' : '') + (S.mode === 'ventes' ? '<button class="etat" data-a="envois" id="etat"></button>' : '') + '</nav>' + (large ? '<button class="voile" data-a="menu" aria-label="Fermer le menu"></button>' : '');
 }
 // Avant de changer d'écran : la fiche laissée côté visites se retrouve en y revenant
 function quitter() {
@@ -1102,12 +1170,14 @@ function feuilleEnvois() {
     cours: 'Synchronisation en cours…', portail: 'L\'iPad est connecté, mais Internet ne répond pas. Le wifi d\'un magasin demande souvent une validation : ouvrez Safari, acceptez ses conditions, puis revenez ici. Tout est gardé en attendant.',
     refuse: 'Le code de cet iPad n\'ouvre plus la boîte aux lettres : il a été changé, ou son jeton a expiré. Entrez le nouveau code ; vos saisies restent ici et partiront avec lui.',
     relais: 'GitHub, qui garde la boîte aux lettres, répond mais refuse l\'échange. Un nouvel essai part tout seul. Tout est gardé sur l\'iPad.',
-    format: 'L\'app Ventes a changé de version. Fermez Visites et rouvrez-la deux fois avec du réseau : elle se met à jour toute seule. Tout est gardé.',
+    format: 'L\'app Ventes a changé de version. Touchez « Nouvelle version » dès qu\'elle s\'affiche dans le menu ; sinon, éteignez puis rallumez l\'iPad et rouvrez Visites avec du réseau. Tout est gardé.',
     cle: 'Les fiches reçues ne se lisent pas : elles sont arrivées abîmées, un nouvel essai suit. Tout est gardé.'}[S.reseau] || 'Pas de réseau. Tout est gardé sur l\'iPad et partira tout seul dès qu\'il y en aura.';
   feuille('Synchronisation', '<p>' + dit + '</p>' + (S.reseau === 'refuse' ? '<label for="code">Nouveau code d\'installation</label><input id="code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false">' +
       '<p class="erreur" id="err" role="alert"></p><button class="bt fort large" style="margin-top:10px" data-a="recoder">Changer de code</button>' : '') +
     '<p style="color:var(--texte-2);margin-top:8px">Fiches du ' + dmy(S.paq.fait) + ' à ' + hm(S.paq.fait) + (S.dernier ? ', dernier échange le ' + dmy(S.dernier) + ' à ' + hm(S.dernier) : '') + '.</p>' +
     (S.garde ? '' : '<p class="att" style="margin-top:8px">L\'app n\'est pas encore gardée sur l\'iPad : laissez-la ouverte avec du réseau, sinon elle ne s\'ouvrira pas hors ligne.</p>') +
+    (vis.sur && !vis.fini ? '<p class="petit">Catalogue 2027 : ' + vis.n + ' visuels gardés sur ' + vis.sur + '. Laissez l\'app ouverte avec du réseau.</p>' : vis.fini ? '<p class="petit">Catalogue 2027 : tous les visuels sont gardés, il s\'ouvre sans réseau.</p>' : '') +
+    '<p class="petit">App version ' + VERSION.slice(8) + (maj.prete ? '. Une nouvelle version est prête.' : S.reseau === 'ok' && maj.vue ? ', la dernière.' : '.') + '</p>' + (maj.prete ? '<button class="bt fort large" data-a="maj">Installer la nouvelle version</button>' : '') +
     (S.paq.manque.length ? '<p class="neg" style="margin-top:8px">Fiches absentes, leur calcul a échoué dans l\'app Ventes : ' + e(S.paq.manque.map(function (x) { return x[1]; }).join(', ')) + '.</p>' : '') +
     (S.reseau === 'refuse' ? '' : '<button class="bt fort large" style="margin-top:14px" data-a="sync">Synchroniser maintenant</button>') +
     (S.pannes.length ? '<h3>Bons de commande pas partis</h3>' + S.pannes.map(function (x) { return '<div class="ct"><div><b>' + e(x[0].nom) + ', ' + montant(x[1].apres) + ' HT</b><small class="neg">' + e(x[1].dit) + '</small></div></div>'; }).join('') + '<p class="petit">Dans l\'app Ventes, Gérer, Administration, iPad : « Bons de commande » permet de les renvoyer.</p>' : '') +
@@ -1288,6 +1358,8 @@ var ACTIONS = {
     rendre('haut');
   },
   menu: function () { S.menu = !S.menu; rendre(); },
+  maj: function () { location.reload(); },
+  montrer: function () { if (S.menu) { S.menu = false; rendre(); } ouvrirCatalogue(); },
   client: function (v) {
     if (S.feuille) { venuDe = null; fermer(); }
     if (!parId[v]) { toast('Ce client n\'a pas de fiche sur l\'iPad.'); return; }
@@ -1519,7 +1591,7 @@ var ACTIONS = {
   fermer: retour,
   ici: function () { S.ici = true; rendre(); },
   installer: function () {
-    essayer(function () { return garder('cle', S.cle).then(function () { rendre(); }); });
+    essayer(function () { return garder('cle', S.cle).then(function () { rendre(); visuels(); }); });
   },
   // Nouveau code : tout ce que l'app Ventes n'a pas repris repart avec lui, l'ancienne boîte n'est plus lue
   recoder: function () {
@@ -1608,7 +1680,7 @@ document.addEventListener('visibilitychange', function () { if (document.visibil
 setInterval(function () { if (document.visibilityState === 'visible') { synchroniser(); } }, 45000);
 // « ready » : tous les fichiers de l'app sont gardés, elle s'ouvrira sans réseau
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(function () {});
+  navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(function (r) { return r.update(); }).catch(function () {});
   navigator.serviceWorker.ready.then(function () { S.garde = true; etatReseau(); });
 }
 
@@ -1633,6 +1705,7 @@ Promise.all([lire('cle'), lire('paquet'), lire('ops'), lire('reste'), lire('vent
   if (S.visite && parId[S.visite.c]) { S.cid = S.visite.c; }
   rendre();
   synchroniser();
+  visuels();
 }).catch(function (x) {
   $('#app').innerHTML = '<p class="attente">L\'app ne peut pas lire la mémoire de l\'iPad (' + e(x && x.message) + '). Fermez-la, puis rouvrez-la.</p>';
 });

@@ -54,6 +54,9 @@ a { color: inherit; }
 .mince .nav-d em { position: absolute; top: 2px; right: 3px; margin: 0; padding: 0 6px; background: #55303a; } .mince .nav-d em.or { background: #463829; }
 .mince .nav-d em.cours { top: 7px; right: 16px; width: 10px; height: 10px; padding: 0; overflow: hidden; background: var(--bon); color: transparent; font-size: 1px; }
 .mince .etat { justify-content: center; padding: 0; } .mince .etat i { margin: 0; width: 12px; height: 12px; } .mince .etat span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+/* Une nouvelle version de l'app attend un toucher */
+.maj { flex: none; min-height: 50px; margin: 0 8px 8px; padding: 6px 10px; border-radius: 10px; background: var(--accent-fort); color: #fff; font-size: 14px; }
+.mince .maj { margin: 0 5px 6px; padding: 6px 2px; text-align: center; font-size: 12px; line-height: 1.25; } .mince .maj span { display: none; }
 /* Ouvert par-dessus l'écran : la place du menu étroit reste prise, rien ne bouge derrière */
 .ecarte { padding-left: 76px; }
 .nav.large { position: absolute; top: 0; bottom: 0; left: 0; z-index: 5; width: 262px; box-shadow: 0 0 40px rgba(0,0,0,.5); animation: menu 200ms var(--ease-out); }
