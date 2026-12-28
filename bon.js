@@ -3,6 +3,8 @@
 (function () {
 'use strict';
 var $ = function (s) { return document.querySelector(s); };
+// Ailleurs (l'ordinateur qui reçoit le lien par mail), le PDF s'enregistre tout seul sous son nom : ni aide ni app à garder
+var IOS = /iP(hone|ad|od)/.test(navigator.userAgent);
 // Une vraie adresse finissant par le nom du fichier : sans elle, iOS le nomme « Inconnu ». sw.js répond à cette adresse, sans réseau
 function ranger(blob, nom, puis) {
   var u = new URL('pdf/' + encodeURIComponent(nom), location.href).href, essais = 0;
@@ -18,7 +20,8 @@ function ranger(blob, nom, puis) {
 }
 function depart() {
   var d;
-  try { d = JSON.parse(decodeURIComponent(location.hash.slice(1))); } catch (x) { d = null; }
+  var h = location.hash.slice(1);
+  try { d = JSON.parse(decodeURIComponent(/^(%7B|\{)/i.test(h) ? h : escape(atob(h.replace(/-/g, '+').replace(/_/g, '/'))))); } catch (x) { d = null; }
   if (!d || !d.f || !d.l) { $('#nom').textContent = 'Aucun bon à afficher'; $('#dit').textContent = 'Ouvrez cette page depuis un bon de commande de l\'app Visites.'; return; }
   document.title = d.f.replace(/\.pdf$/, '');
   $('#nom').textContent = document.title;
@@ -28,7 +31,7 @@ function depart() {
     a.download = d.f;
     a.hidden = false;
     $('#dit').textContent = d.c + ', ' + d.t[d.t.length - 1][1] + ' HT.';
-    $('#aide').hidden = false;
+    $('#aide').hidden = !IOS;
     // Appareils récents (iOS 15 et plus) : le fichier va droit dans Gmail
     try { fichier = new File([blob], d.f, {type: 'application/pdf'}); } catch (x) { fichier = null; }
     if (fichier && navigator.canShare && navigator.canShare({files: [fichier]})) {
@@ -36,7 +39,7 @@ function depart() {
       $('#partager').onclick = function () { navigator.share({files: [fichier]}).catch(function () {}); };
       $('#aide').hidden = true;
     }
-    ranger(blob, d.f, function (u) { a.href = u; a.setAttribute('data-pret', '1'); });
+    if (IOS) { ranger(blob, d.f, function (u) { a.href = u; a.setAttribute('data-pret', '1'); }); }
   });
 }
 $('#copier').onclick = function () {

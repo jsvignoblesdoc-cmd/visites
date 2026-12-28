@@ -9,7 +9,7 @@
 if (window.top !== window.self) { return; }
 
 var API = 'https://api.github.com/repos/', FORMAT = 1;
-var VERSION = 'visites-93b954d41266';    // écrit par outils/visites_installer.py, comme dans sw.js
+var VERSION = 'visites-4ff96dfed095';    // écrit par outils/visites_installer.py, comme dans sw.js
 var ETATS = {ok: 'OK', chg: 'À changer', rup: 'Rupture', rentrer: 'À rentrer'};
 var SUIVANT = {ok: 'chg', chg: 'rup', rup: 'rentrer', rentrer: 'ok'};
 var AVIS = {tourne: 'tourne bien', surveiller: 'à surveiller', progres: 'en progrès', faible: 'ne tourne pas', tot: 'trop tôt pour juger',
@@ -48,6 +48,7 @@ function jour(d) { d = d || new Date(instant()); return d.getFullYear() + '-' + 
 function heure(d) { d = d || new Date(instant()); return jour(d) + ' ' + deux(d.getHours()) + ':' + deux(d.getMinutes()) + ':' + deux(d.getSeconds()); }
 function dans(n) { var d = new Date(instant()); d.setDate(d.getDate() + n); return jour(d); }
 function dmy(s) { return s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : ''; }
+function jourDit(s) { return s ? (JOURS[date(s + ' 12:00:00').getDay()] || 'dimanche') + ' ' + dmy(s) : ''; }
 function moisDit(m) { return m ? MOIS[+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4) : 'jamais'; }
 function court(t) { return t.replace(/janvier/g, 'janv.').replace(/février/g, 'févr.').replace(/avril/g, 'avr.').replace(/juillet/g, 'juil.').replace(/septembre/g, 'sept.').replace(/octobre/g, 'oct.').replace(/novembre/g, 'nov.').replace(/décembre/g, 'déc.').replace(' à ', '–'); }
 function joursDepuis(s) { return Math.round((new Date(jour() + 'T12:00:00') - new Date(s.slice(0, 10) + 'T12:00:00')) / 864e5); }
@@ -396,8 +397,8 @@ function fiche(cid) {
     else if (o.k === 'visite') { f.notes.unshift({id: null, le: o.debut.slice(0, 10), type: 'visite', txt: o.txt || 'Visite faite.', suivi: o.suivi || '', fait: 0, par: 'iPad', de: o.debut, a: o.debut.slice(0, 10) === o.t.slice(0, 10) ? o.t : '', op: o}); }
     else if (o.k === 'jours') { f.jours = o.jours.slice(); }
     else if (o.k === 'commande') {
-      f.bons.unshift({id: o.id, num: numBon(o), le: o.t, avant: o.avant, apres: o.apres, etat: o.mails.length ? 'local' : 'main', lignes: o.lignes, pieds: o.pieds, mails: o.mails, rem: o.rem, rep: o.rep,
-        dit: !o.mails.length ? 'PDF, envoi à la main' : o.parti ? 'Transmis, l\'app Ventes va l\'envoyer à ' + o.mails.join(', ') : 'Partira dès qu\'il y aura du réseau, à ' + o.mails.join(', ')});
+      f.bons.unshift({id: o.id, num: numBon(o), le: o.t, avant: o.avant, apres: o.apres, etat: o.mails.length ? 'local' : 'main', lignes: o.lignes, pieds: o.pieds, mails: o.mails, rem: o.rem, rep: o.rep, liv: o.liv || '',
+        dit: !o.mails.length ? 'Envoi avec Gmail' : o.parti ? 'Transmis, l\'app Ventes va l\'envoyer à ' + o.mails.join(', ') : 'Partira dès qu\'il y aura du réseau, à ' + o.mails.join(', ')});
     } else if (o.k === 'place' && i >= 0) {
       var y = f.rayon.splice(i, 1)[0], d = o.devant ? ou(o.devant) : -1;
       if (d < 0 && o.derriere) { d = ou(o.derriere) + 1 || -1; }
@@ -519,8 +520,10 @@ function garderCmd(cid) {
   garderReste();
 }
 function remettre(o) {
-  S.cmd[o.c] = {l: o.lignes.map(function (x) { return {ref: x.ref, q: x.q, pu: x.pu, pct: x.pct, offre: x.offre}; }), pied: o.pieds.length > 0, rem: o.rem || ''};
+  S.cmd[o.c] = {l: o.lignes.map(function (x) { return {ref: x.ref, q: x.q, pu: x.pu, pct: x.pct, offre: x.offre, box: !!x.box}; }), pied: o.pieds.length > 0, rem: o.rem || '', liv: o.liv};
 }
+// La livraison souhaitée : demain, sauf autre choix ; une date passée ne vaut plus rien. « » : aucune date
+function livraisonDe(d) { return d.liv === undefined || (d.liv && d.liv < jour()) ? dans(1) : d.liv; }
 // Le pied de facture de l'accord de l'année, sur les cuvées qu'il concerne : proposé, jamais appliqué tout seul
 function piedsDe(c, lignes) {
   var an = +jour().slice(0, 4), out = [];
@@ -539,9 +542,9 @@ function bonDe(cid) {
   f.rayon.forEach(function (x, i) { ordre[cle(x.ref)] = i; });
   l = lignesDe(cid).map(function (x, i) { return [ordre[cle(x.ref)] === undefined ? 1000 + i : ordre[cle(x.ref)], x]; }).sort(function (a, b) { return a[0] - b[0]; }).map(function (z) {
     var x = z[1], v = cuvee(x.ref);
-    return {ref: x.ref, nom: v[0], coul: v[2], q: x.q, colis: colis(x.ref), bib: estBib(x.ref), pu: x.pu, pct: x.pct, offre: x.offre};
+    return {ref: x.ref, nom: v[0], coul: v[2], q: x.q, colis: colis(x.ref), bib: estBib(x.ref), pu: x.pu, pct: x.pct, offre: x.offre, box: !!x.box};
   });
-  return {lignes: l, pieds: d.pied ? piedsDe(f.c, l) : [], rem: d.rem || '', rep: S.rep || f.c.rep || ''};
+  return {lignes: l, pieds: d.pied ? piedsDe(f.c, l) : [], rem: d.rem || '', rep: S.rep || f.c.rep || '', liv: livraisonDe(d)};
 }
 function numBon(o) { return 'BC-' + o.t.slice(2, 4) + o.t.slice(5, 7) + o.t.slice(8, 10) + '-' + o.id.slice(0, 4).toUpperCase(); }
 function montant(c) { return euros(c / 100, 2); }
@@ -551,25 +554,48 @@ function qteDite(l, g) {
   var q = l.q, n = l.colis, t = n === 1 ? (l.bib ? q + ' BIB' : pl(q, 'unité', 'unités')) : q % n ? pl(q, 'bouteille', 'bouteilles') : pl(q / n, 'carton', 'cartons') + ' (' + q + ' bt)';
   return t + (g ? ', dont ' + pl(g, 'gratuite', 'gratuites') : '');
 }
-// « Commande <magasin> JJ-MM-AAAA.pdf » : même règle que nom_fichier() dans core/commandes.py
-function nomPdf(b) {
+// « INTERMARCHE DU PORT » → « Intermarché Du Port » : l'objet du mail et le nom du PDF. Même règle que nom_client() dans core/commandes.py
+function nomClair(b) {
   var m = b.c.nom.normalize('NFC').replace(/\u2019/g, '\'');
   if (m === m.toUpperCase()) { m = m.toLowerCase().replace(/(^|[^0-9a-zà-öø-ÿœ])([a-zà-öø-ÿœ])/g, function (x, a, l) { return a + l.toUpperCase(); }); }
-  return 'Commande ' + m.replace(/\bintermarch[eé](?![a-zà-ÿ])/gi, 'Intermarché').replace(/[^0-9A-Za-zÀ-ÖØ-öø-ÿŒœ&.,()+'-]+/g, ' ').trim() + ' ' + dmy(b.le).replace(/\//g, '-') + '.pdf';
+  return m.replace(/\bintermarch[eé](?![a-zà-ÿ])/gi, 'Intermarché').trim();
 }
+// « Commande <magasin> JJ-MM-AAAA.pdf » : même règle que nom_fichier() dans core/commandes.py
+function nomPdf(b) { return 'Commande ' + nomClair(b).replace(/[^0-9A-Za-zÀ-ÖØ-öø-ÿŒœ&.,()+'-]+/g, ' ').trim() + ' ' + dmy(b.le).replace(/\//g, '-') + '.pdf'; }
 // La page qui fabrique le PDF (bon.js) reçoit le bon tout calculé, derrière le « # » : rien ne passe par un serveur
 // Ce que pdf.js écrit sur le bon
 function pourPdf(b) {
-  var t = calculer(b), tot = [['Total HT avant remise', montant(t.avant)]];
-  if (t.net !== t.avant) { tot.push(['Remises sur les produits', montant(t.net - t.avant)]); }
-  b.pieds.forEach(function (p, i) { tot.push([p.dit + ' (' + pourcent(p.pct / 100) + ')', montant(-t.pieds[i])]); });
-  tot.push(['Total HT après remise', montant(t.apres)]);
-  return {f: nomPdf(b), n: b.num, j: dmy(b.le), r: b.rep || '', c: b.c.nom, v: b.c.ville || '', k: b.c.code || '', t: tot, m: b.rem || '', l: b.lignes.map(function (l, i) {
-    var x = t.lignes[i], r = remiseDite(l);
-    return [l.ref, l.nom, l.coul || '', qteDite(l, x.grat).replace(', dont', '\ndont'), montant(l.pu), r, r ? montant(x.brut) : '', montant(x.net)];
+  return {f: nomPdf(b), n: b.num, j: dmy(b.le), r: b.rep || '', c: b.c.nom, v: b.c.ville || '', k: b.c.code || '', t: totaux(b), m: b.rem || '', i: jourDit(b.liv), l: b.lignes.map(function (l, i) {
+    var x = calculer(b).lignes[i];
+    return [l.ref, l.nom, l.coul || '', qteDite(l, x.grat).replace(', dont', '\ndont'), montant(l.pu), remiseDite(l), '', montant(x.net), l.box ? 1 : 0];
   })};
 }
-function lienPdf(b) { return 'bon.html#' + encodeURIComponent(JSON.stringify(pourPdf(b))); }
+// Les lignes de total, du bon à l'écran comme du PDF. Sans remise, un seul total suffit
+function totaux(b) {
+  var t = calculer(b), l = [];
+  if (t.avant !== t.apres) {
+    l.push(['Total HT avant remise', montant(t.avant)]);
+    if (t.net !== t.avant) { l.push(['Remises sur les produits', montant(t.net - t.avant)]); }
+    b.pieds.forEach(function (p, i) { l.push([p.dit + ' (' + pourcent(p.pct / 100) + ')', montant(-t.pieds[i])]); });
+  }
+  return l.concat([[l.length ? 'Total HT après remise' : 'Total HT', montant(t.apres)]]);
+}
+// Le bon entier tient dans l'adresse, après le « # », en lettres et chiffres seulement : un mail la garde cliquable
+function lienPdf(b) {
+  return 'bon.html#' + btoa(unescape(encodeURIComponent(JSON.stringify(pourPdf(b))))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+// Ouvre Gmail sur un message prêt. iOS ne laisse pas une page y joindre un fichier : le PDF y est un lien, et « Partager le PDF » le joint
+function lienGmail(b) {
+  var t = calculer(b), txt = ['Bonjour,', '', 'Bon de commande ' + b.num + ' du ' + dmy(b.le), b.c.nom + (b.c.ville ? ' (' + b.c.ville + ')' : '') + (b.c.code ? ', code client ' + b.c.code : '')];
+  if (b.liv) { txt.push('Livraison souhaitée : ' + jourDit(b.liv)); }
+  txt.push('');
+  b.lignes.forEach(function (l, i) { txt.push(l.ref + ' ' + l.nom + (l.coul ? ' (' + l.coul + ')' : '') + ' : ' + qteDite(l, t.lignes[i].grat) + (remiseDite(l) ? (l.offre ? ', offre ' : ', remise ') + remiseDite(l) : '') + (l.box ? ', À LIVRER EN BOX' : '')); });
+  txt.push('');
+  totaux(b).forEach(function (x) { txt.push(x[0] + ' : ' + x[1]); });
+  if (b.rem) { txt.push('', 'Remarque : ' + b.rem); }
+  txt.push('', 'Le bon en PDF, à ouvrir ou à imprimer :', new URL(lienPdf(b), location.href).href, '', b.rep || 'Vignobles D\'Oc');
+  return 'googlegmail:///co?to=' + encodeURIComponent(S.mails) + '&subject=' + encodeURIComponent(nomClair(b)) + '&body=' + encodeURIComponent(txt.join('\r\n').replace(/[\u00a0\u202f]/g, ' ').replace(/\u2212/g, '-'));
+}
 // iOS n'ouvre la feuille de partage que pendant le toucher : le PDF est donc fabriqué dès que le bon s'affiche.
 // Un appareil récent partage un fichier ; iOS 12 à 14 n'accepte qu'une adresse : le PDF entier y est alors écrit
 var pret = null;
@@ -588,9 +614,17 @@ function preparerPdf(b, puis) {
 function lu(t) { var x = parseFloat(String(t).replace(/\s/g, '').replace(',', '.')); return isNaN(x) ? -1 : x; }
 
 // ── Qui aller voir ──
-function derniereVisite(f) {
-  return f.notes.filter(function (n) { return n.type === 'visite'; }).map(function (n) { return n.le; }).sort().pop() || '';
+// Une commande prise en magasin est forcément une visite : le jour d'un bon sans visite notée en est une. Même règle que faites() dans core/visites.py
+function visitesDe(f) {
+  var la = {}, l = f.notes.filter(function (n) { return n.type === 'visite'; });
+  l.forEach(function (n) { la[n.le.slice(0, 10)] = {}; });
+  f.bons.slice().reverse().forEach(function (b) {
+    var j = b.le.slice(0, 10), t = 'Bon de commande ' + b.num + ' : ' + montant(b.apres) + ' HT';
+    if (!la[j]) { la[j] = {type: 'visite', le: j, de: b.le.length > 10 ? b.le : '', txt: t, suivi: ''}; l.push(la[j]); } else if (la[j].txt) { la[j].txt += '\n' + t; }
+  });
+  return l;
 }
+function derniereVisite(f) { return visitesDe(f).map(function (n) { return n.le.slice(0, 10); }).sort().pop() || ''; }
 function vu(c) { return derniereVisite(fiche(c.id)) === jour(); }
 // « Vu » ne se dit pas dans la liste d'un autre jour : il y reste à voir
 function vuIci(c) { return vu(c) && !(S.vue === 'jour' && !S.q && jourVu() !== hui()); }
@@ -803,8 +837,8 @@ function ficheHtml() {
 }
 function totalHtml(cid) {
   var b = bonDe(cid), t = calculer(b);
-  if (!b.lignes.length) { return '<span><b>Bon de commande</b><small>Touchez + à droite d\'un produit pour commencer</small></span><button class="bt fort" disabled>Relire et faire le PDF</button>'; }
-  return '<span><b>' + montant(t.apres) + ' HT</b><small>' + pl(b.lignes.length, 'produit', 'produits') + (t.apres !== t.avant ? ', au lieu de ' + montant(t.avant) : '') + '</small></span><button class="bt fort" data-a="relire">Relire et faire le PDF</button>';
+  if (!b.lignes.length) { return '<span><b>Bon de commande</b><small>Touchez + à droite d\'un produit pour commencer</small></span><button class="bt fort" disabled>Relire et envoyer</button>'; }
+  return '<span><b>' + montant(t.apres) + ' HT</b><small>' + pl(b.lignes.length, 'produit', 'produits') + (t.apres !== t.avant ? ', au lieu de ' + montant(t.avant) : '') + '</small></span><button class="bt fort" data-a="relire">Relire et envoyer</button>';
 }
 function puce(n, t, d, m, bouton) {
   return '<div class="pt-l">' + (n ? '<i class="' + n + '" role="img" aria-label="' + {u: 'urgent', w: 'à surveiller', g: 'bon signe'}[n] + '"></i>' : '') + '<div><b>' + t + '</b>' + (d ? '<p>' + d + '</p>' : '') + '</div>' +
@@ -886,7 +920,7 @@ var ONGLETS = {
   },
   ventes: function (f, c) { return Vt.client(c.id); },
   histo: function (f) {
-    var l = f.notes.map(function (n) { return [n.type === 'visite' ? 'visite' : 'note', n.de || n.le, noteHtml(n)]; }).concat(f.bons.map(function (b) { return ['commande', b.le, bonLigne(b)]; }));
+    var l = (S.f === 'visite' ? visitesDe(f) : f.notes).map(function (n) { return [n.type === 'visite' ? 'visite' : 'note', n.de || n.le, noteHtml(n)]; }).concat(f.bons.map(function (b) { return ['commande', b.le, bonLigne(b)]; }));
     l = l.filter(function (x) { return !S.f || x[0] === S.f; }).map(function (x, i) { return [x, i]; }).sort(function (a, b) { return a[0][1] < b[0][1] ? 1 : a[0][1] > b[0][1] ? -1 : a[1] - b[1]; });
     return '<div class="barre"><button class="bt fin large" data-a="note">Écrire une note</button></div><div class="puces serre">' + [['', 'Tout'], ['visite', 'Visites'], ['commande', 'Commandes'], ['note', 'Notes']].map(function (x) { return choix('filtre', x[0], x[1], S.f === x[0]); }).join('') + '</div>' +
       (l.map(function (x) { return x[0][2]; }).join('') || '<p class="rien">' + ({visite: 'Aucune visite enregistrée.', commande: 'Aucun bon de commande.', note: 'Aucune note.'}[S.f] || 'Rien d\'enregistré chez ce client pour l\'instant.') + '</p>');
@@ -936,6 +970,7 @@ function ligneCmd(c, ref, x) {
   s.push(pu ? montant(pu) : '<span class="att">prix à saisir</span>');
   if (avisDit(c, ref)) { s.push(avisDit(c, ref)); }
   if (l && remiseDite(l)) { s.push('<span class="pos">' + remiseDite(l) + '</span>'); }
+  if (l && q && l.box) { s.push('<b>en BOX</b>'); }
   if (x && x.etat !== 'ok') { s.push('<span class="att">' + {chg: 'à changer', rup: 'rupture en rayon', rentrer: 'à rentrer'}[x.etat] + '</span>'); }
   if (v[8]) { s.push('<span class="neg">' + e(v[8]) + '</span>'); }
   return '<div class="rl' + (q ? ' pris' : '') + '"><button class="nom" data-a="ligne" data-v="' + r + '">' + nom(ref) + '<small>' + s.join(' · ') + '</small>' + (k ? '<small class="cons' + (k.l.length || k.rien ? ' att' : '') + '">' + conseilDit(k) + '</small>' : '') + '</button>' +
@@ -1173,7 +1208,7 @@ function decrire(o) {
   return {note: (TYPES[o.type] || 'Note') + ' : ' + (o.txt || '') + (o.suivi ? '\nÀ relancer le ' + dmy(o.suivi) : ''), relance: 'Relance faite', contact: 'Contact : ' + [o.role, o.name, o.phone, o.email, o.notes].filter(Boolean).join(' · '),
     etat: n + ' : ' + ETATS[o.etat] + (o.par ? ', par ' + cuvee(o.par)[0] : ''), ajout: 'Ajout : ' + n, retrait: 'Retrait : ' + n, echange: 'Échange : ' + n + ' par ' + (o.par ? cuvee(o.par)[0] : ''),
     place: 'Changée de place : ' + n, jours: 'Jour de visite : ' + (enMots(o.jours || []) || 'aucun'), visite: 'Visite du ' + dmy(o.debut) + (o.txt ? ' : ' + o.txt : '') + (o.suivi ? '\nÀ relancer le ' + dmy(o.suivi) : ''),
-    commande: 'Bon de commande ' + numBon(o) + ' : ' + montant(o.apres) + ' HT, ' + pl((o.lignes || []).length, 'produit', 'produits') + ((o.mails || []).length ? ', pour ' + o.mails.join(', ') : ', PDF à envoyer à la main')}[o.k];
+    commande: 'Bon de commande ' + numBon(o) + ' : ' + montant(o.apres) + ' HT, ' + pl((o.lignes || []).length, 'produit', 'produits') + ((o.mails || []).length ? ', pour ' + o.mails.join(', ') : ', à envoyer avec Gmail')}[o.k];
 }
 function feuilleEnvois() {
   var att = S.ops.filter(function (o) { return o.parti && !o.refus; }).length, tard = S.ops.some(function (o) { return o.parti && !o.refus && instant() - o.parti > 6e5; });
@@ -1203,26 +1238,36 @@ function feuilleEnvois() {
 function papier(b, t, modif) {
   var c = b.c;
   return '<div class="papier"><div class="pa-t"><b>Bon de commande</b><small>' + (b.num ? 'N° ' + e(b.num) + ' · ' : '') + dmy(b.le) + (b.rep ? ' · ' + e(b.rep) : '') + '</small></div>' +
-    '<div class="pa-m"><b>' + e(c.nom) + '</b><small>' + e([c.ville, c.code ? 'code client ' + c.code : ''].filter(Boolean).join(' · ')) + '</small></div>' + b.lignes.map(function (l, i) {
+    '<div class="pa-m"><b>' + e(c.nom) + '</b><small>' + e([c.ville, c.code ? 'code client ' + c.code : ''].filter(Boolean).join(' · ')) + '</small><small id="pa-liv">' + livDite(b.liv) + '</small></div>' + b.lignes.map(function (l, i) {
       var x = t.lignes[i], r = remiseDite(l), q = modif ? 'button' : 'div';
-      return '<' + q + ' class="pa-l"' + (modif ? ' data-a="ligne" data-v="' + e(l.ref) + '"' : '') + '><span><b>' + e(l.nom) + '</b><small>Code ' + e(l.ref) + (l.coul ? ' · ' + e(l.coul) : '') + '</small><small>' + (l.pu ? montant(l.pu) : '<em class="faux">prix à saisir</em>') + ' · ' + qteDite(l, x.grat) + '</small></span>' +
+      return '<' + q + ' class="pa-l"' + (modif ? ' data-a="ligne" data-v="' + e(l.ref) + '"' : '') + '><span><b>' + e(l.nom) + '</b><small>Code ' + e(l.ref) + (l.coul ? ' · ' + e(l.coul) : '') + '</small><small>' + (l.pu ? montant(l.pu) : '<em class="faux">prix à saisir</em>') + ' · ' + qteDite(l, x.grat) + '</small>' + (l.box ? '<b class="box">LIVRER EN BOX</b>' : '') + '</span>' +
         '<span class="pa-p"><b>' + montant(x.net) + '</b>' + (r ? '<small><s>' + montant(x.brut) + '</s></small><small>' + r + '</small>' : '') + '</span></' + q + '>';
     }).join('') +
-    '<dl><dt>Total HT avant remise</dt><dd>' + montant(t.avant) + '</dd>' + (t.net !== t.avant ? '<dt>Remises sur les produits</dt><dd>' + montant(t.net - t.avant) + '</dd>' : '') +
-    b.pieds.map(function (p, i) { return '<dt>' + e(p.dit) + ' (' + pourcent(p.pct / 100) + ')</dt><dd>' + montant(-t.pieds[i]) + '</dd>'; }).join('') +
-    '<dt class="fort">Total HT après remise</dt><dd class="fort">' + montant(t.apres) + '</dd></dl>' + (b.rem && !modif ? '<p><b>Remarque</b><br>' + e(b.rem) + '</p>' : '') + '</div>';
+    '<dl>' + totaux(b).map(function (x, i, l) { var g = i === l.length - 1 ? ' class="fort"' : ''; return '<dt' + g + '>' + e(x[0]) + '</dt><dd' + g + '>' + x[1] + '</dd>'; }).join('') + '</dl>' + (b.rem && !modif ? '<p><b>Remarque</b><br>' + e(b.rem) + '</p>' : '') + '</div>';
 }
+// Le nom du client, à coller dans l'objet quand le PDF part en pièce jointe : Gmail ne se laisse pas remplir depuis Partager
+function copierObjet() {
+  var b = fiche(S.cid), t = document.createElement('textarea');
+  t.value = nomClair({c: b.c});
+  t.setAttribute('readonly', '');
+  t.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+  document.body.appendChild(t);
+  t.select();
+  t.setSelectionRange(0, t.value.length);
+  try { document.execCommand('copy'); } catch (x) { /* sans presse-papiers, l'objet se tape à la main */ }
+  document.body.removeChild(t);
+}
+function livDite(s) { return s ? 'Livraison souhaitée : <b>' + jourDit(s) + '</b>' : 'Pas de date de livraison'; }
 function feuilleRelire() {
   var b = bonDe(S.cid), t = calculer(b), x = S.feuille;
   if (!b.lignes.length) { retour(); return; }
   b.c = fiche(S.cid).c;
   b.le = jour();
   if (x.mails === undefined) { x.mails = S.mails; }
-  feuille('Relire le bon', offreLigne(S.cid) + papier(b, t, true) + '<p class="petit">Touchez un produit pour changer sa quantité, son prix ou son offre.</p><label for="rem">Remarque sur le bon (facultatif)</label><textarea id="rem" style="min-height:70px" placeholder="Livraison, horaires, référence du magasin">' + e(b.rem) + '</textarea>' +
-    (S.paq.main && S.paq.mail === false ? '' : '<label for="mails">Envoi direct par l\'app Ventes, à</label><input id="mails" type="email" multiple autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="commandes@exemple.fr" value="' + e(x.mails) + '" aria-describedby="err">' +
-      '<p class="petit">Plusieurs adresses : séparez-les par une virgule.' + (S.paq.mail === false ? ' <span class="att">L\'envoi par mail n\'est pas encore réglé dans l\'app Ventes : le bon y sera gardé, et partira dès que ce sera fait.</span>' : '') + '</p>' +
-      '<button class="bt fin large" data-a="commander">Envoyer à cette adresse</button>') +
-    '<p class="erreur" id="err" role="alert"></p><div class="duo"><button class="bt fin" data-a="fermer">' + (x.retour ? 'Retour' : 'Continuer la saisie') + '</button>' + (S.paq.main ? '<button class="bt fort" data-a="commander" data-v="main">Enregistrer et faire le PDF</button>' : '') + '</div>', 'large');
+  feuille('Relire le bon', offreLigne(S.cid) + papier(b, t, true) + '<p class="petit">Touchez un produit pour changer sa quantité, son prix ou son offre.</p><label for="liv">Livraison souhaitée</label><input id="liv" type="date" min="' + jour() + '" value="' + e(b.liv) + '"><label for="rem">Remarque sur le bon (facultatif)</label><textarea id="rem" style="min-height:70px" placeholder="Livraison, horaires, référence du magasin">' + e(b.rem) + '</textarea>' +
+    '<label for="mails">Destinataire (facultatif, gardé pour la prochaine fois)</label><input id="mails" type="email" multiple autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="commandes@exemple.fr" value="' + e(x.mails) + '" aria-describedby="err">' +
+    '<p class="erreur" id="err" role="alert"></p><button class="bt fort large" data-a="commander" data-v="gmail">Envoyer avec Gmail</button><p class="petit">Le bon est enregistré, puis Gmail s\'ouvre : objet ' + e(nomClair(b)) + ', commande écrite dans le message et lien vers le PDF.</p>' +
+    '<div class="duo"><button class="bt fin" data-a="fermer">' + (x.retour ? 'Retour' : 'Continuer la saisie') + '</button><button class="bt fin" data-a="commander" data-v="main">Enregistrer sans envoyer</button></div>', 'large');
 }
 function feuilleBon() {
   var b = fiche(S.cid).bons.filter(function (x) { return x.id === S.feuille.id; })[0];
@@ -1230,9 +1275,9 @@ function feuilleBon() {
   b = Object.assign({}, b, {c: fiche(S.cid).c});
   preparerPdf(b, function () { if (S.feuille && S.feuille.type === 'bon' && S.feuille.id === b.id) { feuilleBon(); } });
   feuille('Bon ' + e(b.num), '<p class="' + ({envoye: 'pos', echec: 'neg', doute: 'neg'}[b.etat] || 'att') + '" style="margin-bottom:12px">' + e(b.dit) + '</p>' +
-    (navigator.share ? '<button class="bt fort large" data-a="partager"' + (pret ? '' : ' disabled') + '>' + (pret ? 'Partager le PDF' : 'Préparation du PDF…') + '</button>' : '') +
-    '<a class="bt ' + (navigator.share ? 'fin' : 'fort') + ' large" id="ouvrir-pdf" href="' + e(lienPdf(b)) + '" target="_blank" rel="noopener">Ouvrir le PDF</a><p class="petit"><b>' + e(nomPdf(b)) + '</b>' +
-    (navigator.share ? '<br>« Partager » propose Gmail, Mail et Fichiers. Si l\'app choisie ne reçoit pas le PDF, touchez « Ouvrir le PDF ».' : '') + '</p>' + papier(b, calculer(b)) +
+    '<a class="bt fort large" id="gmail" href="' + e(lienGmail(b)) + '">' + (S.feuille.gmail ? 'Rouvrir dans Gmail' : 'Envoyer avec Gmail') + '</a>' +
+    (navigator.share ? '<button class="bt fin large" id="partager" data-a="partager"' + (pret ? '' : ' disabled') + '>' + (pret ? 'Partager le PDF' : 'Préparation du PDF…') + '</button>' : '') +
+    '<a class="bt fin large" id="ouvrir-pdf" data-a="copierobjet" href="' + e(lienPdf(b)) + '" target="_blank" rel="noopener">Ouvrir le PDF</a><p class="petit"><b>En pièce jointe :</b> « Ouvrir le PDF », puis le bouton Partager de l\'iPad et Gmail. Le nom du client se copie au passage : collez-le dans l\'objet. Rien ne reste sur l\'iPad, donc rien à supprimer.</p>' + papier(b, calculer(b)) +
     ({echec: 1, doute: 1}[b.etat] ? '<p class="petit">Dans l\'app Ventes, Gérer, Administration, iPad : « Bons de commande » permet de le renvoyer.</p>' : '') +
     '<div class="duo"><button class="bt fin" data-a="reprendre" data-v="' + e(b.id) + '">Recommander la même chose</button><button class="bt fort" data-a="fermer">Fermer</button></div>', 'large');
 }
@@ -1249,9 +1294,10 @@ function feuilleLigne() {
     '<div class="cote"><div><label for="l-p">Prix HT ' + (n === 1 ? 'l\'unité' : 'la bouteille') + '</label><input id="l-p" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" value="' + (l.pu ? nombre(l.pu / 100, 2) : '') + '" aria-describedby="l-dp"><p class="petit" id="l-dp">' + (p && p.an ? 'Son tarif : ' + euros(p.an, 2) : '<span class="att">Pas dans son tarif' + (v[9] ? ', souvent vendu ' + euros(v[9], 2) : '') + '</span>') + '</p></div>' +
     '<div><label for="l-r">Remise en %</label><input id="l-r" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="' + (l.pct ? nombre(l.pct / 10, l.pct % 10 ? 1 : 0) : '') + '"></div></div>' +
     '<div class="puces serre">' + PCTS.map(function (k) { return choix('pct', k, k ? k + ' %' : 'Sans remise', l.pct === k * 10); }).join('') + '</div>' +
-    '<h3>Gratuité</h3><div class="puces serre">' + OFFRES.map(function (k) { return choix('offre', k, k || 'Aucune', !x.autre && k === o); }).join('') + choix('offre', 'autre', 'Autre', x.autre) + '</div>' +
+    '<h3>Ou une gratuité, à la place de la remise</h3><div class="puces serre">' + OFFRES.map(function (k) { return choix('offre', k, k || 'Aucune', !x.autre && k === o); }).join('') + choix('offre', 'autre', 'Autre', x.autre) + '</div>' +
     (x.autre ? '<div class="cote"><div><label for="l-x">Payées</label><input id="l-x" type="text" inputmode="numeric" autocomplete="off" value="' + (l.offre ? l.offre[0] : '') + '"></div><div><label for="l-y">Offertes</label><input id="l-y" type="text" inputmode="numeric" autocomplete="off" value="' + (l.offre ? l.offre[1] : '') + '"></div></div>' : '') +
     '<div class="bilan" id="l-dit" role="status">' + ligneDite(l) + '</div><button class="plus" data-a="partout"' + (l.pct || l.offre ? '' : ' hidden') + '>Mettre cette remise sur toute la commande</button>' +
+    '<button class="coche" data-a="box" role="checkbox" aria-checked="' + !!l.box + '"><i></i><span><b>À livrer en BOX</b><small>Écrit en gras sur le bon, pour la préparation</small></span></button>' +
     '<div class="duo"><button class="bt fin neg" data-a="oter">Retirer du bon</button><button class="bt fort" data-a="fermer">Terminé</button></div>');
 }
 // L'offre de toute la commande : posée sur chaque produit, qui garde ensuite sa propre remise si on la change
@@ -1264,7 +1310,7 @@ function feuilleOffres() {
   feuille('Offre sur la commande', '<p class="petit" style="margin-top:0">Pour ' + (l.length > 1 ? 'les ' + l.length + ' produits' : 'le produit') + ' du bon et ceux que vous ajouterez. Pour un seul produit, touchez-le dans la commande.</p>' +
     '<h3>Remise</h3><div class="puces serre">' + PCTS.map(function (k) { return choix('t-pct', k, k ? k + ' %' : 'Sans remise', pct === k * 10); }).join('') + '</div>' +
     '<label for="t-r">Autre remise en %</label><input id="t-r" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="' + (pct && PCTS.indexOf(pct / 10) < 0 ? nombre(pct / 10, pct % 10 ? 1 : 0) : '') + '">' +
-    '<h3>Gratuité</h3><div class="puces serre">' + OFFRES.map(function (k) { return choix('t-offre', k, k || 'Aucune', !x.autre && k === o); }).join('') + choix('t-offre', 'autre', 'Autre', x.autre) + '</div>' +
+    '<h3>Ou une gratuité, à la place de la remise</h3><div class="puces serre">' + OFFRES.map(function (k) { return choix('t-offre', k, k || 'Aucune', !x.autre && k === o); }).join('') + choix('t-offre', 'autre', 'Autre', x.autre) + '</div>' +
     (x.autre ? '<div class="cote"><div><label for="t-x">Payées</label><input id="t-x" type="text" inputmode="numeric" autocomplete="off" value="' + (o ? un.offre[0] : '') + '"></div><div><label for="t-y">Offertes</label><input id="t-y" type="text" inputmode="numeric" autocomplete="off" value="' + (o ? un.offre[1] : '') + '"></div></div>' : '') +
     '<div class="bilan" id="t-dit" role="status">' + offresDites() + '</div><div class="duo"><button class="bt fin neg" data-a="t-oter">Retirer l\'offre</button><button class="bt fort" data-a="fermer">Terminé</button></div>');
 }
@@ -1275,18 +1321,34 @@ function offresDites() {
     (varie ? '<br>L\'offre change selon les produits : un choix ici la remplace partout.' : '') +
     (petits.length ? '<br><span class="att">Quantité trop petite pour une gratuité : ' + e(petits.join(', ')) + '.</span>' : '');
 }
-// n : « pct » ou « offre »
+// Une remise en % ou une gratuité, jamais les deux (28/12/2026) : poser l'une retire l'autre. n : « pct » ou « offre »
+function unSeul(l, n, v) {
+  l[n] = v;
+  if (v && n === 'pct') { l.offre = null; }
+  if (v && n === 'offre') { l.pct = 0; }
+}
+// Pendant la frappe, la fenêtre n'est pas refaite : les boutons et les champs suivent ici, sauf ceux où il tape. id : le champ touché
+function montrerSeul(id, l) {
+  function pose(a, v) { Array.prototype.forEach.call(document.querySelectorAll('#feuille [data-a="' + p + a + '"]'), function (b) { var ici = b.getAttribute('data-v') === String(v); b.className = ici ? 'on' : ''; b.setAttribute('aria-pressed', ici); }); }
+  var c = id.slice(0, 2), p = c === 't-' ? c : '';
+  pose('pct', l.pct / 10);
+  if (l.offre) { $('#' + c + 'r').value = ''; } else if (l.pct && id === c + 'r') {
+    pose('offre', '');
+    if ($('#' + c + 'x')) { $('#' + c + 'x').value = ''; $('#' + c + 'y').value = ''; }
+  }
+}
 function poserPartout(n, v) {
   var d = brouillonDe(S.cid);
   d.tout = d.tout || {pct: 0, offre: null};
-  d.tout[n] = v;
-  lignesDe(S.cid).forEach(function (l) { l[n] = v; });
+  unSeul(d.tout, n, v);
+  lignesDe(S.cid).forEach(function (l) { unSeul(l, n, v); });
   garderReste();
 }
 function lireOffres(id, v) {
   var y = lu(v), a;
   if (id === 't-r') { poserPartout('pct', y > 0 && y <= 100 ? Math.round(y * 10) : 0); }
   else { a = [parseInt(val('t-x'), 10) || 0, parseInt(val('t-y'), 10) || 0]; poserPartout('offre', a[0] > 0 && a[1] > 0 && a[0] < 100 && a[1] < 100 ? a : null); }
+  montrerSeul(id, brouillonDe(S.cid).tout);
   $('#t-dit').innerHTML = offresDites();
 }
 // Dans la fenêtre d'un produit : ce qu'il vend ici, et par quoi le remplacer
@@ -1310,8 +1372,9 @@ function lireLigne(id, v) {
   var x = S.feuille, l = ligneDe(S.cid, x.ref, true), n = colis(x.ref), y = lu(v), a;
   if (id === 'l-c' || id === 'l-b') { l.q = Math.min(99999, (parseInt(val('l-c'), 10) || 0) * n + (n > 1 ? parseInt(val('l-b'), 10) || 0 : 0)); }
   if (id === 'l-p') { l.pu = y > 0 && y < 100000 ? Math.round(y * 100) : 0; }
-  if (id === 'l-r') { l.pct = y > 0 && y <= 100 ? Math.round(y * 10) : 0; }
-  if (id === 'l-x' || id === 'l-y') { a = [parseInt(val('l-x'), 10) || 0, parseInt(val('l-y'), 10) || 0]; l.offre = a[0] > 0 && a[1] > 0 && a[0] < 100 && a[1] < 100 ? a : null; }
+  if (id === 'l-r') { unSeul(l, 'pct', y > 0 && y <= 100 ? Math.round(y * 10) : 0); }
+  if (id === 'l-x' || id === 'l-y') { a = [parseInt(val('l-x'), 10) || 0, parseInt(val('l-y'), 10) || 0]; unSeul(l, 'offre', a[0] > 0 && a[1] > 0 && a[0] < 100 && a[1] < 100 ? a : null); }
+  if (/^l-[rxy]$/.test(id)) { montrerSeul(id, l); }
   $('#l-dit').innerHTML = ligneDite(l);
   $('[data-a="partout"]').hidden = !(l.pct || l.offre);
   garderReste();
@@ -1437,15 +1500,16 @@ var ACTIONS = {
     lireLigne(i.id, i.value);
     accorder();
   },
-  pct: function (v) { ligneDe(S.cid, S.feuille.ref, true).pct = v * 10; garderReste(); feuilleLigne(); },
+  box: function (v, b) { var l = ligneDe(S.cid, S.feuille.ref, true); l.box = !l.box; b.setAttribute('aria-checked', l.box); garderReste(); },
+  pct: function (v) { var l = ligneDe(S.cid, S.feuille.ref, true); unSeul(l, 'pct', v * 10); S.feuille.autre = S.feuille.autre && !l.pct; garderReste(); feuilleLigne(); },
   offre: function (v) {
     S.feuille.autre = v === 'autre';
-    if (v !== 'autre') { ligneDe(S.cid, S.feuille.ref, true).offre = v ? v.split('+').map(Number) : null; }
+    if (v !== 'autre') { unSeul(ligneDe(S.cid, S.feuille.ref, true), 'offre', v ? v.split('+').map(Number) : null); }
     garderReste();
     feuilleLigne();
   },
   offres: function () { ouvre({type: 'offres'}); },
-  't-pct': function (v) { poserPartout('pct', v * 10); feuilleOffres(); },
+  't-pct': function (v) { poserPartout('pct', v * 10); S.feuille.autre = S.feuille.autre && !+v; feuilleOffres(); },
   't-offre': function (v) {
     S.feuille.autre = v === 'autre';
     if (v !== 'autre') { poserPartout('offre', v ? v.split('+').map(Number) : null); }
@@ -1473,31 +1537,31 @@ var ACTIONS = {
   pied: function () { var d = brouillonDe(S.cid); d.pied = !d.pied; S.cmd[S.cid] = d; garderReste(); rendre(); },
   relire: function () { ouvre({type: 'relire'}); },
   bon: function (v) { S.feuille = {type: 'bon', id: v}; feuilleBon(); },
+  copierobjet: function () { copierObjet(); },
   partager: function () {
     if (!pret) { return; }
+    copierObjet();
     navigator.share(pret.quoi).catch(function (x) {
       if (!x || x.name !== 'AbortError') { toast('L\'iPad refuse le partage direct : touchez « Ouvrir le PDF ».'); }
     });
   },
-  // v = « main » : le bon est enregistré, son PDF s'ouvre sur l'iPad et le commercial l'envoie lui-même
+  // v : « gmail », Gmail s'ouvre sur le message prêt ; « main », le bon est seulement enregistré. Le commercial l'envoie lui-même
   commander: function (v) {
-    var b = bonDe(S.cid), t = calculer(b), m = v ? [] : val('mails').split(/[,;\s]+/).filter(Boolean), o;
-    var sansPrix = b.lignes.filter(function (l) { return !l.pu; }), faux = m.filter(function (a) { return !/^[^@\s,;<>"]+@[^@\s,;<>"]+\.[^@\s.,;<>"]{2,}$/.test(a) || !/^[!-~]+$/.test(a); });
-    var x = sansPrix.length ? 'Il manque le prix de : ' + sansPrix.map(function (l) { return l.nom; }).join(', ') + '.' : v ? '' : !m.length ? 'Indiquez l\'adresse mail qui reçoit le bon.' : faux.length ? 'Adresse mail non valide : ' + faux[0] : '';
-    if (x) { $('#err').textContent = x; if (!sansPrix.length) { $('#mails').focus(); } return; }
-    if (!v) { S.mails = m.join(', '); }
-    o = saisir(S.cid, 'commande', {lignes: b.lignes, pieds: b.pieds, rem: b.rem, rep: b.rep, mails: m, avant: t.avant, apres: t.apres});
+    var b = bonDe(S.cid), t = calculer(b), m = val('mails').split(/[,;\s]+/).filter(Boolean), o, d = vu(parId[S.cid]) || (S.visite && S.visite.c === S.cid);
+    var sansPrix = b.lignes.filter(function (l) { return !l.pu; }), deux = b.lignes.filter(function (l) { return l.pct && l.offre; });
+    var faux = m.filter(function (a) { return !/^[^@\s,;<>"]+@[^@\s,;<>"]+\.[^@\s.,;<>"]{2,}$/.test(a) || !/^[!-~]+$/.test(a); });
+    function noms(l) { return l.map(function (x) { return x.nom; }).join(', ') + '.'; }
+    var x = sansPrix.length ? 'Il manque le prix de : ' + noms(sansPrix) : deux.length ? 'Une remise en % ou une gratuité, pas les deux. À choisir pour : ' + noms(deux) : faux.length ? 'Adresse mail non valide : ' + faux[0] : '';
+    if (x) { $('#err').textContent = x; if (faux.length && !sansPrix.length && !deux.length) { $('#mails').focus(); } return; }
+    S.mails = m.join(', ');
+    o = saisir(S.cid, 'commande', {lignes: b.lignes, pieds: b.pieds, rem: b.rem, rep: b.rep, liv: b.liv, mails: [], avant: t.avant, apres: t.apres});
     delete S.cmd[S.cid];
     garderReste();
-    if (v) {
-      rendre();
-      S.feuille = {type: 'bon', id: o.id};
-      feuilleBon();
-      toast('Bon ' + numBon(o) + ' enregistré.', o.id);
-      return;
-    }
-    retour();
-    toast('Bon ' + numBon(o) + ' enregistré, il part à ' + S.mails + '.', o.id);
+    rendre();
+    S.feuille = {type: 'bon', id: o.id, gmail: v === 'gmail'};
+    feuilleBon();
+    toast('Bon ' + numBon(o) + ' enregistré' + (d ? '.' : ', visite notée.'), o.id);
+    if (v === 'gmail') { location.href = $('#gmail').getAttribute('href'); }
   },
   // Un bon refusé revient tel quel ; un bon déjà parti, seulement ses quantités, au tarif d'aujourd'hui
   reprendre: function (v) {
@@ -1505,7 +1569,7 @@ var ACTIONS = {
     if (!parId[cid]) { toast('Ce client n\'est plus dans l\'app Ventes.'); return; }
     if (lignesDe(cid).length) { toast('Une commande est déjà en cours chez ce client : envoyez-la ou videz-la d\'abord.'); return; }
     if (o) { remettre(o); S.ops = S.ops.filter(function (x) { return x.id !== v; }); garderOps(); } else {
-      b.lignes.forEach(function (x) { ligneDe(cid, x.ref, true).q = x.q; if (!ligneDe(cid, x.ref).pu) { ligneDe(cid, x.ref).pu = x.pu; } });
+      b.lignes.forEach(function (x) { ligneDe(cid, x.ref, true).q = x.q; ligneDe(cid, x.ref).box = !!x.box; if (!ligneDe(cid, x.ref).pu) { ligneDe(cid, x.ref).pu = x.pu; } });
     }
     garderReste();
     S.cid = cid;
@@ -1536,7 +1600,7 @@ var ACTIONS = {
     rendre();
     toast('Visite enregistrée.' + (lignesDe(S.cid).length ? ' La commande reste à envoyer.' : ''));
   },
-  abandon: function () { S.visite = null; garderReste(); fermer(); rendre(); toast('Visite non gardée.'); },
+  abandon: function () { S.visite = null; garderReste(); fermer(); rendre(); toast(vu(parId[S.cid]) ? 'Compte rendu non gardé. La commande du jour compte comme une visite.' : 'Visite non gardée.'); },
   cuvee: function (v) { S.feuille = {type: 'cuvee', ref: v, toutes: false}; feuilleCuvee(); },
   toutes: function () { S.feuille.toutes = !S.feuille.toutes; feuilleCuvee(); },
   etat: function (v) {
@@ -1659,6 +1723,7 @@ document.addEventListener('input', function (ev) {
   if (/^t-/.test(i)) { lireOffres(i, v); }
   if (i === 'suivi' || i === 'mails') { S.feuille[i] = v; }
   if (i === 'mails') { $('#err').textContent = ''; }
+  if (i === 'liv') { S.cmd[S.cid].liv = v; $('#pa-liv').innerHTML = livDite(v); garderReste(); }
   if (i === 'rem') { S.cmd[S.cid].rem = v; clearTimeout(garderReste.m); garderReste.m = setTimeout(garderReste, 400); }
   // Un texte commencé n'est jamais perdu, même si l'iPad s'éteint
   if (i === 'txt') { S.brouillon[S.cid] = v; clearTimeout(garderReste.m); garderReste.m = setTimeout(garderReste, 400); }

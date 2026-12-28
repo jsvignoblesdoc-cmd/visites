@@ -275,17 +275,23 @@ a.bt.fort { color: #fff; }
 .pas.grand span { grid-column: 1 / 4; text-align: center; font-size: 14px; color: var(--texte-2); }
 .cote { display: grid; grid-template-columns: 1fr 1fr; grid-gap: 18px; }
 #ouvrir-pdf { margin-top: 10px; } #ouvrir-pdf + .petit { margin: 10px 0 16px; } .ft #vq { flex: none; width: 250px; margin-left: 12px; }
+.coche { display: flex; align-items: center; width: 100%; min-height: 56px; margin-top: 14px; padding: 10px 14px; border: 1px solid var(--trait); border-radius: 10px; text-align: left; }
+.coche i { flex: none; width: 28px; height: 28px; margin-right: 14px; border: 2px solid var(--texte-2); border-radius: 7px; font: 700 20px/24px sans-serif; text-align: center; color: #fff; }
+.coche[aria-checked="true"] { border-color: var(--accent-fort); } .coche[aria-checked="true"] i { background: var(--accent-fort); border-color: var(--accent-fort); } .coche[aria-checked="true"] i::after { content: '\2713'; }
+.coche small { display: block; color: var(--texte-2); font-size: 14px; }
+#partager { margin-top: 10px; } a.bt.large { display: block; text-align: center; text-decoration: none; }
 .petit { font-size: 14px; color: var(--texte-2); margin-top: 6px; }
 .bilan { margin-top: 16px; padding: 12px 14px; border-radius: 12px; background: var(--carte); color: var(--texte-2); } .bilan b { color: var(--texte); font-size: 18px; }
 #feuille .pan.large { max-width: 720px; }
 .papier { padding: 16px 18px; border-radius: 10px; background: #fbf8f4; color: #231a1e; }
 .papier small { color: #6d6166; font-size: 14px; } .papier .faux { color: #b3261e; font-style: normal; font-weight: 600; }
 .pa-t b { font-size: 20px; } .pa-t small, .pa-m small, .pa-l small { display: block; }
-.pa-m { margin: 12px 0 6px; padding: 10px 12px; border: 1px solid #d9d0d3; border-radius: 8px; } .pa-m b { font-size: 17px; }
+.pa-m { margin: 12px 0 6px; padding: 10px 12px; border: 1px solid #d9d0d3; border-radius: 8px; } .pa-m b { font-size: 17px; } .pa-m small b { font-size: inherit; }
 .pa-l { display: flex; width: 100%; padding: 11px 0; border-bottom: 1px solid #e4dcde; border-radius: 0; } .pa-l:active { background: #f1e9e6; }
 .pa-l > span:first-child { flex: 1; min-width: 0; } .pa-p { flex: none; margin-left: 14px; text-align: right; }
 .papier dl { display: grid; grid-template-columns: 1fr auto; grid-gap: 4px 16px; margin: 14px 0 0; } .papier dd { margin: 0; text-align: right; }
-.papier .fort { padding-top: 8px; border-top: 2px solid #8c2446; font-size: 19px; font-weight: 700; margin-top: 4px; } .papier dt.fort { margin-right: -16px; }
+.papier .box { display: inline-block; margin-top: 4px; padding: 1px 7px; border: 1px solid #231a1e; border-radius: 4px; font-size: 13px; }
+.papier .fort { padding-top: 8px; border-top: 1px solid #231a1e; font-size: 19px; font-weight: 700; margin-top: 4px; } .papier dt.fort { margin-right: -16px; }
 .papier p { margin-top: 12px; white-space: pre-wrap; }
 
 /* ── Visites ou Ventes, et les écrans de ventes (ventes.js) ── */
