@@ -31,31 +31,32 @@ function couper(t, l, s, g) {
 }
 function n2(v) { return (Math.round(v * 100) / 100).toString(); }
 
-function pdf(d) {
+// Les pages du bon, en dessins simples : {t: texte, x, y, s: taille, g: gras, d: aligné à droite}, {l: [x1, x2, y]} et {r: [x, y, largeur, hauteur]}
+function composer(d) {
   var pages = [], p, y;
   function page() { p = []; pages.push(p); y = 14 * MM + 6; }
   // y compte depuis le haut de la page
   function ecrit(t, x, yy, s, o) {
     o = o || {};
-    p.push('BT /' + (o.g ? 'B' : 'N') + ' ' + s + ' Tf 0 g ' + n2(o.d ? x - large(t, s, o.g) : x) + ' ' + n2(H - yy) + ' Td <' + codes(t).map(function (c) { return (c < 16 ? '0' : '') + c.toString(16); }).join('') + '> Tj ET');
+    p.push({t: String(t), x: x, y: yy, s: s, g: o.g, d: o.d});
   }
-  function ligne(x1, x2, yy) { p.push('.6 G .25 w ' + n2(x1) + ' ' + n2(H - yy) + ' m ' + n2(x2) + ' ' + n2(H - yy) + ' l S'); }
-  function cadre(x, yy, l, h) { p.push('0 G .5 w ' + n2(x) + ' ' + n2(H - yy - h) + ' ' + n2(l) + ' ' + n2(h) + ' re S'); }
+  function ligne(x1, x2, yy) { p.push({l: [x1, x2, yy]}); }
+  function cadre(x, yy, l, h) { p.push({r: [x, yy, l, h]}); }
   // Une rangée : chaque case est une liste de lignes [texte, gras]
-  var COL = [15, 53, 18, 31, 18, 16, 23].map(function (w) { return w * MM; });
+  var COL = [12, 26, 42.5, 15, 30, 15.5, 13, 20].map(function (w) { return w * MM; });
   function rangee(cases, tete) {
     var s = tete ? 8 : 9, pas = tete ? 10 : 12, h = 9.5 + pas * Math.max.apply(null, cases.map(function (c) { return c.length; })), x = G;
     if (y + h > H - BAS) { page(); if (!tete) { entete(); } }
     if (tete) { cadre(G, y, LARGE, h); }
     cases.forEach(function (c, i) {
       var y0 = y + 4.5 + (h - 9.5 - c.length * pas) / 2;
-      c.forEach(function (t, k) { ecrit(t[0], i > 3 ? x + COL[i] - 4 : x + 4, y0 + k * pas + s, s, {g: t[1], d: i > 3}); });
+      c.forEach(function (t, k) { ecrit(t[0], i > 4 ? x + COL[i] - 4 : x + 4, y0 + k * pas + s, s, {g: t[1], d: i > 4}); });
       x += COL[i];
     });
     y += h;
     if (!tete) { ligne(G, G + LARGE, y); }
   }
-  function entete() { rangee(['Code', 'Produit', 'Couleur', 'Quantité', 'Tarif HT', 'Remise', 'Montant HT'].map(function (t) { return [[t, 1]]; }), 1); }
+  function entete() { rangee(['Code', 'Code-barres', 'Produit', 'Couleur', 'Quantité', 'Tarif HT', 'Remise', 'Montant HT'].map(function (t) { return [[t, 1]]; }), 1); }
   function bloc(t, i, g) { return couper(t, COL[i] - 8, 9, g).map(function (x) { return [x, g]; }); }
 
   page();
@@ -72,11 +73,18 @@ function pdf(d) {
   y += Math.max(h1, h2) + 7 * MM;
   entete();
   d.l.forEach(function (l) {
-    rangee([bloc(l[0], 0), bloc(l[1], 1, 1), bloc(l[2] || '-', 2), bloc(l[3], 3).concat(l[8] ? [['LIVRER EN BOX', 1]] : []), bloc(l[4], 4), bloc(l[5] || '-', 5), bloc(l[7], 6)]);
+    rangee([bloc(l[0], 0), bloc(l[9] || '', 1), bloc(l[1], 2, 1), bloc(l[2] || '-', 3), bloc(l[3], 4).concat(l[8] ? [['LIVRER EN BOX', 1]] : []), bloc(l[4], 5), bloc(l[5] || '-', 6), bloc(l[7], 7)]);
   });
   y += 5 * MM;
-  var lt = 96 * MM, g0 = dr - lt;
-  if (y + d.t.length * 16.5 + 6 > H - BAS) { page(); }
+  // À gauche les cartons et les cubis à livrer, à droite les montants. Un lien d'avant le 29/12/2026 n'a pas ces nombres
+  var lt = 96 * MM, g0 = dr - lt, lq = 60 * MM, nq = (d.q || []).length, yq;
+  if (y + Math.max(d.t.length * 16.5 + 6, nq * 16.5) > H - BAS) { page(); }
+  if (nq) { cadre(G, y, lq, nq * 16.5); }
+  (d.q || []).forEach(function (t, i) {
+    ecrit(t[0], G + 4, y + 11 + i * 16.5, 9);
+    ecrit(String(t[1]), G + lq - 4, y + 11 + i * 16.5, 9, {g: 1, d: 1});
+  });
+  yq = y + nq * 16.5;
   d.t.forEach(function (t, i) {
     var der = i === d.t.length - 1, s = der ? 11 : 9, h = der ? 22 : 16.5;
     if (der) { cadre(g0, y, lt, h); }
@@ -84,6 +92,7 @@ function pdf(d) {
     ecrit(t[1], dr - 4, y + (der ? 14 : 11), s, {g: der, d: 1});
     y += h;
   });
+  y = Math.max(y, yq);
   if (d.m) {
     y += 4 * MM;
     couper('Remarque : ' + d.m, LARGE, 9).forEach(function (t) { if (y + 12 > H - BAS) { page(); } ecrit(t, G, y + 9, 9); y += 12; });
@@ -94,8 +103,27 @@ function pdf(d) {
     ecrit('Page ' + (i + 1), dr, H - 11 * MM, 7, {d: 1});
   });
 
+  return pages;
+}
+function hexa2(c) { return (c < 16 ? '0' : '') + c.toString(16); }
+function enPdf(o) {
+  if (o.l) { return '.6 G .25 w ' + n2(o.l[0]) + ' ' + n2(H - o.l[2]) + ' m ' + n2(o.l[1]) + ' ' + n2(H - o.l[2]) + ' l S'; }
+  if (o.r) { return '0 G .5 w ' + n2(o.r[0]) + ' ' + n2(H - o.r[1] - o.r[3]) + ' ' + n2(o.r[2]) + ' ' + n2(o.r[3]) + ' re S'; }
+  return 'BT /' + (o.g ? 'B' : 'N') + ' ' + o.s + ' Tf 0 g ' + n2(o.d ? o.x - large(o.t, o.s, o.g) : o.x) + ' ' + n2(H - o.y) + ' Td <' + codes(o.t).map(hexa2).join('') + '> Tj ET';
+}
+// Le même dessin pour l'écran et l'impression. Le haut et le bas de la feuille, vides, sont coupés : l'imprimante a ses propres marges
+function enSvg(o) {
+  if (o.l) { return '<path d="M' + n2(o.l[0]) + ' ' + n2(o.l[2]) + 'H' + n2(o.l[1]) + '" stroke="#999" stroke-width=".4"/>'; }
+  if (o.r) { return '<rect x="' + n2(o.r[0]) + '" y="' + n2(o.r[1]) + '" width="' + n2(o.r[2]) + '" height="' + n2(o.r[3]) + '" fill="none" stroke="#000" stroke-width=".6"/>'; }
+  return '<text x="' + n2(o.x) + '" y="' + n2(o.y) + '" font-size="' + o.s + '"' + (o.g ? ' font-weight="700"' : '') + (o.d ? ' text-anchor="end"' : '') + '>' + o.t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/ $/, '\u00a0') + '</text>';
+}
+function feuillets(d) {
+  return composer(d).map(function (q) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 36 595.28 786" font-family="Helvetica, Arial, sans-serif" fill="#000">' + q.map(enSvg).join('') + '</svg>'; });
+}
+
+function pdf(d) {
   // Le fichier lui-même : les objets, puis leur place à l'octet près
-  var octets = [], n = 0, place = [];
+  var pages = composer(d), octets = [], n = 0, place = [];
   function met(x) { var o = x; if (typeof x === 'string') { o = new Uint8Array(x.length); for (var i = 0; i < x.length; i++) { o[i] = x.charCodeAt(i) & 255; } } octets.push(o); n += o.length; }
   function objet(k, x) { place[k] = n; met(k + ' 0 obj\n' + x + '\nendobj\n'); }
   function hexa(t) { return '<FEFF' + Array.prototype.map.call(t, function (c) { return ('000' + c.charCodeAt(0).toString(16)).slice(-4); }).join('') + '>'; }
@@ -107,7 +135,7 @@ function pdf(d) {
   objet(4, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
   objet(5, '<< /Title ' + hexa(d.f.replace(/\.pdf$/, '')) + ' /Author ' + hexa('Vignobles D\'Oc') + ' >>');
   pages.forEach(function (q, i) {
-    var s = q.join('\n');
+    var s = q.map(enPdf).join('\n');
     objet(ids[i], '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /N 3 0 R /B 4 0 R >> >> /Contents ' + (ids[i] + 1) + ' 0 R >>');
     objet(ids[i] + 1, '<< /Length ' + s.length + ' >>\nstream\n' + s + '\nendstream');
   });
@@ -117,5 +145,5 @@ function pdf(d) {
   return new Blob(octets, {type: 'application/pdf'});
 }
 
-window.BonPdf = {faire: function (d) { return new Promise(function (ok) { ok(pdf(d)); }); }};
+window.BonPdf = {faire: function (d) { return new Promise(function (ok) { ok(pdf(d)); }); }, feuillets: feuillets};
 })();

@@ -751,6 +751,13 @@ var ACTIONS = {
 };
 var CHOIX = {'v-dom': function (v) { V.dom = v; V.n = 40; }, 'v-grille': function (v) { V.g = v; V.n = 40; }, 'v-bm': function (v) { V.bm = +v; V.sel = null; }};
 if (typeof document !== 'undefined') { document.addEventListener('change', function (ev) { var c = ev.target.getAttribute && ev.target.getAttribute('data-c'); if (CHOIX[c]) { CHOIX[c](ev.target.value); T.rendre(); } }); }
-ici.Ventes = {V: V, brancher: function (t) { T = t; }, poser: poser, pret: function () { return !!D; }, ecran: ecranHtml, client: clientHtml, actions: ACTIONS, feuilles: FEUILLES, calcul: calcul,
+// Les chiffres du code-barres actuel d'une cuvée, ou « » : jamais un ancien
+function ean(k) {
+  var i = D ? X.ki[k] : undefined, a = i === undefined ? null : (D.cuvees[i].ean || []).filter(function (x) { return x[1]; })[0];
+  return a ? a[0].replace(/\D/g, '') : '';
+}
+ici.Ventes = {V: V, ean: ean, brancher: function (t) { T = t; }, poser: poser, pret: function () { return !!D; }, ecran: ecranHtml, client: clientHtml, actions: ACTIONS, feuilles: FEUILLES, calcul: calcul,
+  // Le texte pour la création produit, sans le prix : il est celui du client, app.js l'ajoute
+  texte: function (k) { var i = D ? X.ki[k] : undefined; return (i !== undefined && D.cuvees[i].txt) || ''; },
   chercher: function (id, v) { V.q[id] = v; V.n = 40; var z = document.querySelector(id === 'vq' ? '#corps .corps' : '#vl'); if (z) { z.innerHTML = id === 'vq' ? corpsHtml() : LISTES[id](); } }};
 })(typeof window === 'undefined' ? exports : window);

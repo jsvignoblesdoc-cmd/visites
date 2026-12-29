@@ -9,7 +9,7 @@
 if (window.top !== window.self) { return; }
 
 var API = 'https://api.github.com/repos/', FORMAT = 1;
-var VERSION = 'visites-612b5a7fa34b';    // écrit par outils/visites_installer.py, comme dans sw.js
+var VERSION = 'visites-e14f01b1cfe3';    // écrit par outils/visites_installer.py, comme dans sw.js
 var ETATS = {ok: 'OK', chg: 'À changer', rup: 'Rupture', rentrer: 'À rentrer'};
 var SUIVANT = {ok: 'chg', chg: 'rup', rup: 'rentrer', rentrer: 'ok'};
 var AVIS = {tourne: 'tourne bien', surveiller: 'à surveiller', progres: 'en progrès', faible: 'ne tourne pas', tot: 'trop tôt pour juger',
@@ -383,7 +383,12 @@ function fiche(cid) {
     return {ref: x[0], ray: x[1], etat: x[2], par: x[3], note: x[4], auto: !!x[5]};
   })};
   function ou(ref) { for (var i = 0; i < f.rayon.length; i++) { if (cle(f.rayon[i].ref) === cle(ref)) { return i; } } return -1; }
-  function neuve(ref) { return {ref: ref, ray: cuvee(ref)[1], etat: 'ok', par: '', note: '', auto: false}; }
+  // Une cuvée arrêtée ajoutée au rayon y entre « À changer », comme dans l'app Ventes (core/remplacer.mettre_en_rayon)
+  function neuve(ref) {
+    var x = {ref: ref, ray: cuvee(ref)[1], etat: cuvee(ref)[7] === 'a' ? 'chg' : 'ok', par: '', note: '', auto: false};
+    if (x.etat === 'chg') { x.par = (remplacantes(f, x) || [])[0] || ''; }
+    return x;
+  }
   S.ops.filter(function (o) { return o.c === cid && !o.refus; }).sort(function (a, b) { return a.n - b.n; }).forEach(function (o) {
     var i = o.ref ? ou(o.ref) : -1;
     if (o.k === 'etat' && i >= 0) {
@@ -432,12 +437,15 @@ function prix(c, ref) {
   return {an: p[i > 0 ? 1 : 0], plus: i > 0 ? null : p[1]};
 }
 // Ce qui se vend par mois ici, dans sa couleur : les deux seuils viennent de l'app Ventes (analyse_articles.ROT_BAS, ROT_HAUT)
-function teinte(q) { var s = S.paq.seuils; return !s || !q ? '' : q <= s[0] ? ' r-bas' : q >= s[1] ? ' r-haut' : ' r-moy'; }
-function rotation(q, dit) { return '<span class="rot' + teinte(q) + '">' + (q ? nombre(q, q < 10 && q % 1 ? 1 : 0) + '<small>' + dit + '</small>' : '') + '</span>'; }
-function rotationDite(q, dit) { return q ? '<b class="' + teinte(q).trim() + '">' + nombre(q, q < 10 && q % 1 ? 1 : 0) + dit + '</b>' : ''; }
+function teinte(q) { var s = S.paq.seuils; return !s || q == null ? '' : q <= s[0] ? ' r-bas' : q >= s[1] ? ' r-haut' : ' r-moy'; }
+function rotation(q, dit) { return '<span class="rot' + teinte(q) + '">' + (q == null ? '' : nombre(q, q < 10 && q % 1 ? 1 : 0) + '<small>' + dit + '</small>') + '</span>'; }
+// À côté : ce qu'elle a vendu ici en tout sur les 12 derniers mois finis (« b12 », fait par l'app Ventes)
+function surUnAn(c, ref) { return (c.b12 || {})[cle(ref)] || 0; }
+function colonneAn(c, ref) { var n = surUnAn(c, ref); return '<span class="rot an">' + (n ? nombre(n) + '<small>en 12 mois</small>' : '') + '</span>'; }
+function rotationDite(q, dit) { return q != null ? '<b class="' + teinte(q).trim() + '">' + nombre(q, q < 10 && q % 1 ? 1 : 0) + dit + '</b>' : ''; }
 function cleRotation(f) {
   var s = S.paq.seuils;
-  return !s || !f.rayon.some(function (x) { return f.c.rot[cle(x.ref)]; }) ? '' : '<p class="petit cle">Ventes par mois : <b class="r-bas">' + s[0] + ' ou moins</b> · <b class="r-moy">' + (s[0] + 1) + ' à ' + (s[1] - 1) + '</b> · <b class="r-haut">' + s[1] + ' ou plus</b></p>';
+  return !s || !f.rayon.some(function (x) { return f.c.rot[cle(x.ref)]; }) ? '' : '<p class="petit cle">Ventes par mois, moyenne des 6 derniers mois : <b class="r-bas">' + s[0] + ' ou moins</b> · <b class="r-moy">' + (s[0] + 1) + ' à ' + (s[1] - 1) + '</b> · <b class="r-haut">' + s[1] + ' ou plus</b></p>';
 }
 // Par quoi remplacer : la liste faite par l'app Ventes pour cette cuvée, moins ce qui est entré en rayon depuis.
 // null : cuvée ajoutée hors ligne, sa liste viendra au prochain échange. « toutes » : le reste du catalogue disponible.
@@ -566,10 +574,18 @@ function nomPdf(b) { return 'Commande ' + nomClair(b).replace(/[^0-9A-Za-zÀ-Ö�
 // La page qui fabrique le PDF (bon.js) reçoit le bon tout calculé, derrière le « # » : rien ne passe par un serveur
 // Ce que pdf.js écrit sur le bon
 function pourPdf(b) {
-  return {f: nomPdf(b), n: b.num, j: dmy(b.le), r: b.rep || '', c: b.c.nom, v: b.c.ville || '', k: b.c.code || '', t: totaux(b), m: b.rem || '', i: jourDit(b.liv), l: b.lignes.map(function (l, i) {
+  return {f: nomPdf(b), n: b.num, j: dmy(b.le), r: b.rep || '', c: b.c.nom, v: b.c.ville || '', k: b.c.code || '', t: totaux(b), m: b.rem || '', i: jourDit(b.liv), q: colisage(b), l: b.lignes.map(function (l, i) {
     var x = calculer(b).lignes[i];
-    return [l.ref, l.nom, l.coul || '', qteDite(l, x.grat).replace(', dont', '\ndont'), montant(l.pu), remiseDite(l), '', montant(x.net), l.box ? 1 : 0];
+    return [l.ref, l.nom, l.coul || '', qteDite(l, x.grat).replace(', dont', '\ndont'), montant(l.pu), remiseDite(l), '', montant(x.net), l.box ? 1 : 0, Vt.ean(cle(l.ref))];
   })};
+}
+// À livrer : cartons et cubis toujours, comptés à part ; le reste s'il y en a. Même règle que colisage() dans core/commandes.py
+function colisage(b) {
+  var n = {c: 0, k: 0, b: 0, u: 0};
+  b.lignes.forEach(function (l) {
+    if (l.bib) { n.k += l.q; } else if (l.colis === 1) { n.u += l.q; } else { n.c += Math.floor(l.q / l.colis); n.b += l.q % l.colis; }
+  });
+  return [['Cartons', n.c], ['Cubis (BIB)', n.k]].concat(n.b ? [['Bouteilles en plus', n.b]] : [], n.u ? [['Unités', n.u]] : []);
 }
 // Les lignes de total, du bon à l'écran comme du PDF. Sans remise, un seul total suffit
 function totaux(b) {
@@ -593,7 +609,7 @@ function texteMail(b) {
   txt.push('');
   b.lignes.forEach(function (l, i) { txt.push(l.ref + ' ' + l.nom + (l.coul ? ' (' + l.coul + ')' : '') + ' : ' + qteDite(l, t.lignes[i].grat) + (remiseDite(l) ? (l.offre ? ', offre ' : ', remise ') + remiseDite(l) : '') + (l.box ? ', À LIVRER EN BOX' : '')); });
   txt.push('');
-  totaux(b).forEach(function (x) { txt.push(x[0] + ' : ' + x[1]); });
+  colisage(b).concat(totaux(b)).forEach(function (x) { txt.push(x[0] + ' : ' + x[1]); });
   if (b.rem) { txt.push('', 'Remarque : ' + b.rem); }
   txt.push('', 'Le bon en PDF, à ouvrir ou à imprimer :', new URL(lienPdf(b), location.href).href, '', b.rep || 'Vignobles D\'Oc');
   return txt.join('\n').replace(/[\u00a0\u202f]/g, ' ').replace(/\u2212/g, '-');
@@ -902,7 +918,7 @@ var ONGLETS = {
       if (avisDit(c, x.ref)) { s.push(avisDit(c, x.ref)); }
       if (x.note) { s.push(e(x.note)); }
       return '<div class="rl"><button class="nom" data-a="cuvee" data-v="' + e(x.ref) + '">' + nom(x.ref) + '<small>' + (s.join(' · ') || '\u00a0') + '</small></button>' +
-        rotation(q, 'par mois') +
+        rotation(q, 'par mois') + colonneAn(c, x.ref) +
         '<button class="pil ' + x.etat + (x.auto ? ' auto' : '') + '" data-a="etat" data-v="' + e(x.ref) + '" aria-label="' + e(cuvee(x.ref)[0] + ' : ' + (x.auto && x.etat === 'ok' ? 'à vérifier' : ETATS[x.etat]) + ', toucher pour changer') + '">' + (x.auto && x.etat === 'ok' ? 'À vérifier' : ETATS[x.etat]) + '</button></div>';
     });
   },
@@ -1169,6 +1185,7 @@ function feuille(titre, dedans, genre) {
   if (!$('#feuille').contains(document.activeElement)) { $('#titre').focus(); }
 }
 function fermer() {
+  if (ouvrirApercu.avant) { fermerApercu(); }
   var a = document.activeElement;
   if (a && a.blur) { a.blur(); }
   $('#feuille').innerHTML = '';
@@ -1182,7 +1199,7 @@ function feuilleCuvee() {
   var f = fiche(S.cid), ref = S.feuille.ref, x = f.rayon.filter(function (r) { return cle(r.ref) === cle(ref); })[0];
   if (!x) { fermer(); return; }
   var v = cuvee(x.ref), q = f.c.rot[cle(x.ref)], l = remplacantes(f, x, S.feuille.toutes);
-  var h = '<p style="color:var(--texte-2)">' + [e(v[4]), e(v[3]), vaut(f.c, x.ref) ? euros(vaut(f.c, x.ref), 2) + ' HT' : '', rotationDite(q, ' par mois ici'),
+  var h = '<p style="color:var(--texte-2)">' + [e(v[4]), e(v[3]), vaut(f.c, x.ref) ? euros(vaut(f.c, x.ref), 2) + ' HT' : '', rotationDite(q, ' par mois ici'), surUnAn(f.c, x.ref) ? nombre(surUnAn(f.c, x.ref)) + ' en 12 mois' : '',
     AVIS[f.c.avis[cle(x.ref)]] || ''].filter(Boolean).join(' · ') + '</p>' + (v[8] ? '<p class="neg">' + e(v[8]) + '</p>' : '') +
     '<h3>État en rayon</h3><div class="etats">' + Object.keys(ETATS).map(function (k) {
       return '<button class="pil ' + k + (x.etat === k ? ' on' : '') + '" data-a="mettre" data-v="' + k + '" aria-pressed="' + (x.etat === k) + '">' + ETATS[k] + '</button>';
@@ -1190,7 +1207,7 @@ function feuilleCuvee() {
   if (x.etat === 'chg' && x.par) {
     h += '<h3>Remplaçante choisie</h3><div class="ct"><div><b>' + nom(x.par) + '</b><small>' + e(compare(f.c, x.par, x.ref)) + '</small></div><button class="bt fort" data-a="echange" data-v="' + e(x.par) + '">Échange fait</button></div>';
   }
-  h += '<h3>Remplacer par' + (S.feuille.toutes ? ' (toutes les cuvées)' : '') + '</h3>' + ((l || []).slice(0, S.feuille.toutes ? 60 : 8).filter(function (r) { return cle(r) !== cle(x.par); }).map(function (r) {
+  h += creationHtml(f, x) + '<h3>Remplacer par' + (S.feuille.toutes ? ' (toutes les cuvées)' : '') + '</h3>' + ((l || []).slice(0, S.feuille.toutes ? 60 : 8).filter(function (r) { return cle(r) !== cle(x.par); }).map(function (r) {
     var w = cuvee(r);
     return '<div class="ct"><div><b>' + nom(r) + '</b><small>' + e([w[4], w[3], compare(f.c, r, x.ref)].filter(Boolean).join(' · ')) + '</small></div>' +
       '<button class="bt fin" data-a="par" data-v="' + e(r) + '" aria-label="Choisir ' + e(w[0]) + '">Choisir</button></div>';
@@ -1206,14 +1223,29 @@ function ajoutListe(q) {
   return Object.keys(S.paq.cuvees).filter(function (r) {
     var v = S.paq.cuvees[r], m = seule(r);
     if (m && sans(q).indexOf(m) < 0 && cle(q) !== cle(r)) { return false; }
-    return v[7] !== 'a' && (S.feuille.pour || !la[cle(r)]) && (!q || trouve(q, v[0] + ' ' + v[3] + ' ' + v[4] + ' ' + r));
+    // Arrêtée chez nous : jamais dans une commande ; en rayon si l'on tape son nom, quand elle est encore dans le magasin
+    return (v[7] !== 'a' || (q && !S.feuille.pour)) && (S.feuille.pour || !la[cle(r)]) && (!q || trouve(q, v[0] + ' ' + v[3] + ' ' + v[4] + ' ' + r));
   }).sort(function (a, b) { return (S.paq.cuvees[a][6] || 999) - (S.paq.cuvees[b][6] || 999); }).slice(0, 40).map(function (r) {
     var v = S.paq.cuvees[r];
     return '<div class="ct"><div><b>' + nom(r) + '</b><small>' + e([seule(r) ? 'Réservée à un autre client' : '', v[4], v[3], v[8]].filter(Boolean).join(' · ')) + (S.feuille.pour && lignesDe(S.cid).some(function (x) { return cle(x.ref) === cle(r); }) ? ' · <span class="pos">dans la commande</span>' : '') + '</small></div><button class="bt fin" data-a="' + (S.feuille.pour ? 'ligne' : 'ajout') + '" data-v="' + e(r) + '">' + (S.feuille.pour ? 'Commander' : 'Ajouter') + '</button></div>';
   }).join('') || '<p class="rien">Aucune cuvée trouvée.</p>';
 }
 function feuilleAjout() {
-  feuille(S.feuille.pour ? 'Ajouter à la commande' : 'Ajouter une cuvée', '<input id="qa" type="search" aria-label="Chercher une cuvée" placeholder="Nom, domaine ou code" autocomplete="off" autocorrect="off" value="' + e(S.feuille.q) + '"><div id="la">' + ajoutListe(S.feuille.q) + '</div>');
+  feuille(S.feuille.pour ? 'Ajouter à la commande' : 'Ajouter une cuvée', '<input id="qa" type="search" aria-label="Chercher une cuvée" placeholder="Nom, domaine ou code" autocomplete="off" autocorrect="off" value="' + e(S.feuille.q) + '"><div id="la">' + ajoutListe(S.feuille.q) + '</div>' +
+    (S.feuille.pour ? '' : '<p class="petit">Une cuvée arrêtée chez nous, encore dans ce magasin ? Tapez son nom : elle s\'ajoute « À changer », avec une remplaçante.</p>'));
+}
+// Le texte pour la création produit, au prix de son tarif (core/cuvees.textes_du_client) ; « À changer » : celui de la remplaçante
+function creation(f, x) {
+  var par = x.etat === 'chg' && x.par, ref = par || x.ref, t = cuvee(x.ref)[7] === 'a' && !par ? '' : Vt.texte(cle(ref));
+  if (!t) { return null; }
+  var g = S.paq.grilles[f.c.grille], p = g && g.prix[cle(ref)], an = g ? g.ans[g.ans.length - 1] : 0, v = p && p[an - S.paq.jour_an];
+  return {t: t + (v ? ' ' + euros(v, 2).replace(/[\u00a0\u202f]/g, ' ') + ' HT' : ''), par: par, dit: v ? 'Prix du tarif ' + g.nom + ' ' + an + '.' :
+    (g ? 'Pas dans son tarif ' + g.nom + ' ' + an : 'Ce client n\'a pas de tarif') + ' : complétez le prix après « P.A: ».'};
+}
+function creationHtml(f, x) {
+  var c = creation(f, x);
+  return c ? '<h3>' + (c.par ? 'Création produit de la remplaçante' : 'Texte pour la création produit') + '</h3><p class="txt-c lisible cadre">' + e(c.t) + '</p>' +
+    '<button class="bt fort large" data-a="copier-texte">Copier le texte</button><p class="petit">' + e(c.dit) + '</p>' : '';
 }
 function choixDate() {
   return '<label for="suivi">Me le rappeler le (facultatif)</label><input id="suivi" type="date" min="' + jour() + '" value="' + e((S.feuille || {}).suivi) + '"><div class="puces">' +
@@ -1289,10 +1321,10 @@ function papier(b, t, modif) {
   return '<div class="papier"><div class="pa-t"><b>Bon de commande</b><small>' + (b.num ? 'N° ' + e(b.num) + ' · ' : '') + dmy(b.le) + (b.rep ? ' · ' + e(b.rep) : '') + '</small></div>' +
     '<div class="pa-m"><b>' + e(c.nom) + '</b><small>' + e([c.ville, c.code ? 'code client ' + c.code : ''].filter(Boolean).join(' · ')) + '</small><small id="pa-liv">' + livDite(b.liv) + '</small></div>' + b.lignes.map(function (l, i) {
       var x = t.lignes[i], r = remiseDite(l), q = modif ? 'button' : 'div';
-      return '<' + q + ' class="pa-l"' + (modif ? ' data-a="ligne" data-v="' + e(l.ref) + '"' : '') + '><span><b>' + e(l.nom) + '</b><small>Code ' + e(l.ref) + (l.coul ? ' · ' + e(l.coul) : '') + '</small><small>' + (l.pu ? montant(l.pu) : '<em class="faux">prix à saisir</em>') + ' · ' + qteDite(l, x.grat) + '</small>' + (l.box ? '<b class="box">LIVRER EN BOX</b>' : '') + '</span>' +
+      return '<' + q + ' class="pa-l"' + (modif ? ' data-a="ligne" data-v="' + e(l.ref) + '"' : '') + '><span><b>' + e(l.nom) + '</b><small>Code ' + e(l.ref) + (Vt.ean(cle(l.ref)) ? ' · ' + Vt.ean(cle(l.ref)) : '') + (l.coul ? ' · ' + e(l.coul) : '') + '</small><small>' + (l.pu ? montant(l.pu) : '<em class="faux">prix à saisir</em>') + ' · ' + qteDite(l, x.grat) + '</small>' + (l.box ? '<b class="box">LIVRER EN BOX</b>' : '') + '</span>' +
         '<span class="pa-p"><b>' + montant(x.net) + '</b>' + (r ? '<small><s>' + montant(x.brut) + '</s></small><small>' + r + '</small>' : '') + '</span></' + q + '>';
     }).join('') +
-    '<dl>' + totaux(b).map(function (x, i, l) { var g = i === l.length - 1 ? ' class="fort"' : ''; return '<dt' + g + '>' + e(x[0]) + '</dt><dd' + g + '>' + x[1] + '</dd>'; }).join('') + '</dl>' + (b.rem && !modif ? '<p><b>Remarque</b><br>' + e(b.rem) + '</p>' : '') + '</div>';
+    '<dl>' + colisage(b).map(function (x) { return '<dt>' + x[0] + '</dt><dd>' + x[1] + '</dd>'; }).join('') + totaux(b).map(function (x, i, l) { var g = i === l.length - 1 ? ' class="fort"' : ''; return '<dt' + g + '>' + e(x[0]) + '</dt><dd' + g + '>' + x[1] + '</dd>'; }).join('') + '</dl>' + (b.rem && !modif ? '<p><b>Remarque</b><br>' + e(b.rem) + '</p>' : '') + '</div>';
 }
 function copier(texte) {
   var t = document.createElement('textarea'), ok = false;
@@ -1325,21 +1357,43 @@ function feuilleRelire() {
   if (x.mails === undefined) { x.mails = S.mails; }
   feuille('Relire le bon', offreLigne(S.cid) + papier(b, t, true) + '<p class="petit">Touchez un produit pour changer sa quantité, son prix ou son offre.</p><label for="liv">Livraison souhaitée</label><input id="liv" type="date" min="' + jour() + '" value="' + e(b.liv) + '"><label for="rem">Remarque sur le bon (facultatif)</label><textarea id="rem" style="min-height:70px" placeholder="Livraison, horaires, référence du magasin">' + e(b.rem) + '</textarea>' +
     '<label for="mails">Destinataire (facultatif, gardé pour la prochaine fois)</label><input id="mails" type="email" multiple autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="commandes@exemple.fr" value="' + e(x.mails) + '" aria-describedby="err">' +
-    '<p class="erreur" id="err" role="alert"></p><button class="bt fort large" data-a="commander" data-v="gmail">Envoyer avec Gmail</button><p class="petit">Le bon est enregistré, puis choisissez Gmail : la commande est écrite dans le message, avec un lien vers le PDF. Pour l\'objet, collez : ' + e(nomClair(b)) + ' est déjà copié.</p>' +
+    '<p class="erreur" id="err" role="alert"></p><button class="bt fort large" data-a="commander" data-v="pdf">Enregistrer et voir le PDF</button><p class="petit">Le bon est enregistré, puis son PDF s\'affiche : ' + (FICHIERS ? '« Envoyer » le joint à un mail.' : '« Imprimer » permet de l\'envoyer avec Gmail.') + '</p>' +
     '<div class="duo"><button class="bt fin" data-a="fermer">' + (x.retour ? 'Retour' : 'Continuer la saisie') + '</button><button class="bt fin" data-a="commander" data-v="main">Enregistrer sans envoyer</button></div>', 'large');
 }
 function feuilleBon() {
   var b = leBon(S.feuille.id);
-  if (!b) { fermer(); return; }
-  preparerPdf(b, function () { if (S.feuille && S.feuille.type === 'bon' && S.feuille.id === b.id) { feuilleBon(); } });
+  if (!b) { retour(); return; }
+  preparerPdf(b, function () { var z = $('#partager'); if (z) { z.disabled = false; } });
   feuille('Bon ' + e(b.num), '<p class="' + ({envoye: 'pos', echec: 'neg', doute: 'neg'}[b.etat] || 'att') + '" style="margin-bottom:12px">' + e(b.dit) + '</p>' +
-    (FICHIERS ? '<button class="bt fort large" id="partager" data-a="partager"' + (pret ? '' : ' disabled') + '>' + (pret ? 'Envoyer le PDF avec Gmail' : 'Préparation du PDF…') + '</button>' :
-      '<button class="bt fort large" id="message" data-a="message">Envoyer avec Gmail</button><p class="petit">La commande est écrite dans le message, avec un lien vers le PDF. Pour l\'objet, collez : le nom du client est déjà copié.</p>' +
-      '<button class="bt fin large" id="safari" data-a="safari">Joindre le PDF, en passant par Safari</button>') +
-    '<a class="bt fin large" id="ouvrir-pdf" href="' + e(lienPdf(b)) + '" target="_blank" rel="noopener">Voir le PDF</a>' + papier(b, calculer(b)) +
+    '<button class="bt fort large" id="ouvrir-pdf" data-a="apercu">Voir le PDF, l\'envoyer ou l\'imprimer</button>' +
+    (FICHIERS ? '' : '<div class="duo"><button class="bt fin" id="message" data-a="message">Envoyer en texte avec Gmail</button><button class="bt fin" id="safari" data-a="safari">Passer par Safari</button></div>') + papier(b, calculer(b)) +
     ({echec: 1, doute: 1}[b.etat] ? '<p class="petit">Dans l\'app Ventes, Gérer, Administration, iPad : « Bons de commande » permet de le renvoyer.</p>' : '') +
     '<div class="duo"><button class="bt fin" data-a="reprendre" data-v="' + e(b.id) + '">Recommander la même chose</button><button class="bt fort" data-a="fermer">Fermer</button></div>' +
     (S.paq.oter ? '<button class="plus efface" data-a="oterbon" data-v="' + e(b.id) + '">Supprimer ce bon</button>' : ''), 'large');
+}
+// Le bon tel qu'il s'imprimera, sur tout l'écran. « Imprimer » ouvre la fenêtre d'impression d'iOS : de là, le PDF part dans Gmail (demandé
+// le 29/12/2026). Si iOS n'ouvre rien, « Passer par Safari » reste dessous
+function ouvrirApercu(b) {
+  var ou = $('#apercu'), d = pourPdf(b);
+  ouvrirApercu.avant = [document.title, repere(document.activeElement)];
+  ouvrirApercu.nom = nomClair(b);
+  ou.innerHTML = '<header><button class="bt fin" data-a="fin-apercu">‹ Retour</button><h1 tabindex="-1">' + e(d.f.replace(/\.pdf$/, '')) + '</h1>' +
+    (FICHIERS ? '<button class="bt fin" data-a="imprimer">Imprimer</button><button class="bt fort" id="partager" data-a="partager"' + (pret ? '' : ' disabled') + '>Envoyer</button>' : '<button class="bt fort" data-a="imprimer">Imprimer</button>') + '</header>' +
+    '<div class="ap-corps">' + (FICHIERS ? '' : '<div class="ap-aide"><p>Pour l\'envoyer : touchez Imprimer, écartez deux doigts sur la petite page affichée, puis touchez Partager et Gmail.</p><button data-a="apercu-safari">Rien ne s\'ouvre ?</button></div>') +
+    window.BonPdf.feuillets(d).map(function (x) { return '<div class="ap-page">' + x + '</div>'; }).join('') + '</div>';
+  // Le nom du document imprimé, donc celui du PDF
+  document.title = d.f.replace(/\.pdf$/, '');
+  $('#app').setAttribute('aria-hidden', 'true');
+  $('#feuille').setAttribute('aria-hidden', 'true');
+  $('#apercu h1').focus();
+}
+function fermerApercu() {
+  var a = ouvrirApercu.avant;
+  $('#apercu').innerHTML = '';
+  $('#feuille').removeAttribute('aria-hidden');
+  if (!S.feuille) { $('#app').removeAttribute('aria-hidden'); }
+  if (a) { document.title = a[0]; if (a[1]) { revenir(a[1], S.feuille ? '#feuille' : undefined); } }
+  ouvrirApercu.avant = null;
 }
 // Seul Safari a le bouton Partager d'iOS qui joint un vrai fichier, et rien ne l'ouvre d'ici : son adresse est copiée, il reste à la coller
 function feuilleSafari() {
@@ -1423,7 +1477,7 @@ function lireOffres(id, v) {
 // Dans la fenêtre d'un produit : ce qu'il vend ici, et par quoi le remplacer
 function tourneDit(ref) {
   var f = fiche(S.cid), x = f.rayon.filter(function (r) { return cle(r.ref) === cle(ref); })[0], m = f.c.rot[cle(ref)], k = conseil(f, x);
-  var s = [rotationDite(m, (estBib(ref) ? ' BIB' : ' bt') + ' par mois ici'), avisDit(f.c, ref)].filter(Boolean).join(' · ');
+  var s = [rotationDite(m, (estBib(ref) ? ' BIB' : ' bt') + ' par mois ici'), surUnAn(f.c, ref) ? nombre(surUnAn(f.c, ref)) + ' en 12 mois' : '', avisDit(f.c, ref)].filter(Boolean).join(' · ');
   return (s ? '<p>' + s + '</p>' : '') + (!k ? '' : k.l.length ? '<h3>' + k.t + '</h3>' + k.l.map(function (r) {
     var w = cuvee(r);
     return '<div class="ct"><div><b>' + nom(r) + '</b><small>' + e([w[4], w[3], compare(f.c, r, ref)].filter(Boolean).join(' · ')) + '</small></div><button class="bt fin" data-a="plutot" data-v="' + e(r) + '" aria-label="Commander ' + e(w[0]) + ' à la place">Commander à la place</button></div>';
@@ -1608,6 +1662,10 @@ var ACTIONS = {
   // Sa ligne est ouverte sur « Supprimer » : la toucher la referme
   bon: function (v) { if (tire) { fermerLigne(); return; } S.feuille = {type: 'bon', id: v}; feuilleBon(); },
   message: function () { partagerMessage(leBon(S.feuille.id)); },
+  apercu: function () { ouvrirApercu(leBon(S.feuille.id)); },
+  'fin-apercu': fermerApercu,
+  imprimer: function () { copier(ouvrirApercu.nom); window.print(); },
+  'apercu-safari': function () { fermerApercu(); ACTIONS.safari(); },
   safari: function () {
     var id = S.feuille.id, ok = copier(new URL(lienPdf(leBon(id)), location.href).href);
     if (S.feuille.type === 'safari') { S.feuille.copie = ok; feuilleSafari(); if (ok) { toast('Adresse copiée.'); } } else { ouvre({type: 'safari', id: id, copie: ok}); }
@@ -1624,14 +1682,14 @@ var ACTIONS = {
   },
   partager: function () {
     if (!pret) { return; }
-    copier(nomClair(leBon(S.feuille.id)));
+    copier(ouvrirApercu.nom);
     navigator.share(pret.quoi).catch(function (x) {
-      if (!x || x.name !== 'AbortError') { toast('Partage refusé : touchez « Voir le PDF ».'); }
+      if (!x || x.name !== 'AbortError') { toast('Partage refusé : touchez « Imprimer ».'); }
     });
   },
-  // v : « gmail », Gmail s'ouvre sur le message prêt ; « main », le bon est seulement enregistré. Le commercial l'envoie lui-même
+  // v : « pdf », le bon s'affiche, prêt à partir ; « main », il est seulement enregistré. Le commercial l'envoie lui-même
   commander: function (v) {
-    var b = bonDe(S.cid), t = calculer(b), m = val('mails').split(/[,;\s]+/).filter(Boolean), o, d = vu(parId[S.cid]) || (S.visite && S.visite.c === S.cid);
+    var fin = S.feuille.retour, b = bonDe(S.cid), t = calculer(b), m = val('mails').split(/[,;\s]+/).filter(Boolean), o, d = vu(parId[S.cid]) || (S.visite && S.visite.c === S.cid);
     var sansPrix = b.lignes.filter(function (l) { return !l.pu; }), deux = b.lignes.filter(function (l) { return l.pct && l.offre; });
     var faux = m.filter(function (a) { return !/^[^@\s,;<>"]+@[^@\s,;<>"]+\.[^@\s.,;<>"]{2,}$/.test(a) || !/^[!-~]+$/.test(a); });
     function noms(l) { return l.map(function (x) { return x.nom; }).join(', ') + '.'; }
@@ -1642,10 +1700,10 @@ var ACTIONS = {
     delete S.cmd[S.cid];
     garderReste();
     rendre();
-    S.feuille = {type: 'bon', id: o.id};
+    S.feuille = {type: 'bon', id: o.id, retour: fin && fin.type === 'fin' ? fin : null};
     feuilleBon();
     toast('Bon ' + numBon(o) + ' enregistré' + (d ? '.' : ', visite notée.'), o.id);
-    if (v === 'gmail' && !FICHIERS) { partagerMessage(leBon(o.id)); }
+    if (v === 'pdf') { ouvrirApercu(leBon(o.id)); }
   },
   // Un bon refusé revient tel quel ; un bon déjà parti, seulement ses quantités, au tarif d'aujourd'hui
   reprendre: function (v) {
@@ -1702,7 +1760,14 @@ var ACTIONS = {
   echange: function (v) { var o = saisir(S.cid, 'echange', {ref: S.feuille.ref, par: v}); fermer(); rendre(); toast('Échange noté : ' + cuvee(v)[0], o.id); },
   retirer: function () { var o = saisir(S.cid, 'retrait', {ref: S.feuille.ref}); fermer(); rendre(); toast('Retirée : ' + cuvee(o.ref)[0], o.id); },
   ajouter: function () { S.feuille = {type: 'ajout'}; feuilleAjout(); },
-  ajout: function (v) { var o = saisir(S.cid, 'ajout', {ref: v}); rendre(); $('#la').innerHTML = ajoutListe(val('qa')); toast('En rayon : ' + cuvee(v)[0], o.id); },
+  'copier-texte': function () {
+    var f = fiche(S.cid), x = f.rayon.filter(function (r) { return cle(r.ref) === cle(S.feuille.ref); })[0], c = x && creation(f, x);
+    if (c) { toast(copier(c.t) ? 'Copié, prêt à coller' : 'Gardez le doigt sur le texte pour le copier'); }
+  },
+  ajout: function (v) {
+    var o = saisir(S.cid, 'ajout', {ref: v});
+    if (cuvee(v)[7] === 'a') { rendre(); S.feuille = {type: 'cuvee', ref: v}; feuilleCuvee(); toast('En rayon, à changer : ' + cuvee(v)[0], o.id); return; }
+    rendre(); $('#la').innerHTML = ajoutListe(val('qa')); toast('En rayon : ' + cuvee(v)[0], o.id); },
   coul: function (v) { S.coul = S.coul === v ? '' : v; rendre(); },
   note: function () { S.feuille = {type: 'note'}; feuilleNote(); },
   type: function (v, b) { S.feuille.type = v; choisir(b); },
@@ -1746,7 +1811,7 @@ var ACTIONS = {
     rendre();
   },
   sync: function () { synchroniser().then(function () { if (S.feuille && S.feuille.type === 'envois') { feuilleEnvois(); } else { rendre(); } }); if (S.feuille) { feuilleEnvois(); } },
-  annuler: function (v) { $('#toast').className = ''; annuler(v); if (S.feuille && FEUILLES[S.feuille.type]) { FEUILLES[S.feuille.type](); } },
+  annuler: function (v) { $('#toast').className = ''; if (ouvrirApercu.avant) { fermerApercu(); } annuler(v); if (S.feuille && FEUILLES[S.feuille.type]) { FEUILLES[S.feuille.type](); } },
   fermer: retour,
   ici: function () { S.ici = true; rendre(); },
   installer: function () {
@@ -1818,6 +1883,7 @@ etroit.addListener(function () { var m = $('.nav'); S.menu = false; if (m) { m.c
 document.addEventListener('keydown', function (ev) {
   var b = ev.target, l, i;
   if (ev.key === 'Escape' && glisse) { poserCuvee(false); return; }
+  if (ev.key === 'Escape' && $('#apercu').firstChild) { fermerApercu(); return; }
   if (ev.key === 'Escape' && $('#feuille .fond')) { retour(); return; }
   if (ev.key === 'Escape' && S.menu) { ACTIONS.menu(); return; }
   if (!/^Arrow(Left|Right)$/.test(ev.key) || !b.getAttribute || b.getAttribute('role') !== 'tab') { return; }

@@ -8,6 +8,25 @@
   function h(x) { return String(x == null ? '' : x).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; }); }
   function plat(x) { return String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/œ/g, 'oe').replace(/[^a-z0-9]+/g, ' ').trim(); }
   function point(x) { return '<i class="c27-pt" style="background:' + TEINTES[x.c][0] + '"></i>'; }
+  // Le code-barres EAN-13, dessiné d'après ses chiffres : 95 traits, 11 vides à gauche et 7 à droite, sans lesquels il ne se lit pas.
+  // Un code incomplet ou à la clé fausse n'est pas dessiné : la caisse le refuserait
+  var GAUCHE = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011'];
+  var PARITE = ['000000', '001011', '001101', '001110', '010011', '011001', '011100', '010101', '010110', '011010'];
+  function barres(ean) {
+    var c = String(ean || '').replace(/\D/g, ''), s = 0, i, m = '101', d = '', x = 0, p;
+    if (c.length !== 13) { return ''; }
+    for (i = 0; i < 12; i++) { s += c[i] * (i % 2 ? 3 : 1); }
+    if ((10 - s % 10) % 10 !== +c[12]) { return ''; }
+    function inverse(t) { return t.replace(/./g, function (b) { return b === '0' ? '1' : '0'; }); }
+    for (i = 1; i < 7; i++) { p = GAUCHE[c[i]]; m += PARITE[c[0]][i - 1] === '0' ? p : inverse(p).split('').reverse().join(''); }
+    m += '01010';
+    for (i = 7; i < 13; i++) { m += inverse(GAUCHE[c[i]]); }
+    m += '101';
+    m.replace(/0+|1+/g, function (t, k) { if (t[0] === '1') { d += 'M' + (k + 11) + ' 2h' + t.length + 'v' + (k < 3 || k > 91 || (k > 44 && k < 50) ? 40 : 36) + 'h-' + t.length + 'z'; } return t; });
+    function chiffres(t, a) { return t.split('').map(function (n) { x = a; a += 7; return '<text x="' + x + '" y="46.5">' + n + '</text>'; }).join(''); }
+    return '<svg class="c27-ean" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 113 48" role="img" aria-label="Code-barres ' + c + '"><path fill="#fff" d="M0 0h113v48H0z"/><path fill="#000" shape-rendering="crispEdges" d="' + d + '"/>' +
+      '<g font-family="Helvetica, Arial, sans-serif" font-size="9" text-anchor="middle" fill="#000">' + chiffres(c[0], 6) + chiffres(c.slice(1, 7), 17.5) + chiffres(c.slice(7), 64.5) + '</g></svg>';
+  }
   // Toutes les images d'un catalogue, les petites d'abord : l'iPad les garde dans cet ordre
   function images(d) {
     var vu = {}, l = [];
@@ -81,11 +100,11 @@
         rac.appendChild(fiche);
       }
       fiche.setAttribute('aria-label', x.n + ', ' + TEINTES[x.c][1]);
-      fiche.innerHTML = '<div class="c27-page' + (sens ? sens > 0 ? ' c27-av' : ' c27-ar' : '') + '"><div class="c27-photo"><img src="' + h(o.base + x.v) + '" alt="' + h((x.g === 'k' ? 'Cubi ' : 'Bouteille ') + x.n) + '"></div><div class="c27-txt">' +
+      fiche.innerHTML = '<div class="c27-page' + (sens ? sens > 0 ? ' c27-av' : ' c27-ar' : '') + '"><div class="c27-photo"><img src="' + h(o.base + x.v) + '" alt="' + h((x.g === 'k' ? 'Cubi ' : 'Bouteille ') + x.n) + '">' + barres(x.ean) + '</div><div class="c27-txt">' +
         '<img class="c27-logo" src="' + h(o.base + x.logo) + '" alt="' + h(x.d) + '"><p class="c27-a">' + h(x.a) + '</p><h2>' + h(x.n) + point(x) + '</h2>' +
         '<p class="c27-sg">' + (x.nouv ? '<b>Nouveauté</b>' : '') + (x.bio ? '<b class="c27-bio">Agriculture biologique</b>' : '') + '</p>' +
         (x.ds ? '<p class="c27-ds">' + h(x.ds) + '</p>' : '') + '<dl>' + ligne('Domaine', x.d) + ligne('Couleur', TEINTES[x.c][1]) + ligne('Cépages', x.cep) + ligne('Accords', x.ac) +
-        (x.plus || []).filter(function (y) { return y[0] !== 'Domaine'; }).map(function (y) { return ligne(h(y[0]), y[1]); }).join('') + ligne('Format', x.f) + ligne('Aussi en', x.mag) + ligne('Référence', x.ref) + ligne('Code-barres', x.ean) + '</dl>' +
+        (x.plus || []).filter(function (y) { return y[0] !== 'Domaine'; }).map(function (y) { return ligne(h(y[0]), y[1]); }).join('') + ligne('Format', x.f) + ligne('Aussi en', x.mag) + ligne('Référence', x.ref) + (barres(x.ean) ? '' : ligne('Code-barres', x.ean)) + '</dl>' +
         (x.top || x.med ? '<p class="c27-med">' + (x.top ? '<img src="' + h(o.base + x.top) + '" alt="Top vente">' : '') + (x.med || []).map(function (m) { return '<img src="' + h(o.base + m[0]) + '" alt="' + h(m[1]) + '">'; }).join('') + '</p>' : '') +
         '</div></div><nav aria-label="Cuvées"><button type="button" data-k="aller" data-v="-1"' + (n ? '' : ' disabled') + ' aria-label="Cuvée précédente">‹</button><span>' + (n + 1) + ' sur ' + V.l.length + '</span>' +
         '<button type="button" data-k="aller" data-v="1"' + (n < V.l.length - 1 ? '' : ' disabled') + ' aria-label="Cuvée suivante">›</button></nav><button type="button" class="c27-x" data-k="retour" aria-label="Fermer la fiche">×</button>';
@@ -138,5 +157,5 @@
     grille();
     return {racine: rac};
   }
-  window.Catalogue = {monter: monter, images: images};
+  window.Catalogue = {monter: monter, images: images, barres: barres};
 }());

@@ -39,8 +39,10 @@
 /* La fiche : une page blanche, comme le catalogue papier */
 .c27-f { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 5; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; background: #fff; color: #2b1a20; font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; }
 .c27-page { flex: 1; min-height: 0; display: flex; width: 100%; max-width: 1180px; margin: 0 auto; }
-.c27-photo { flex: 0 0 46%; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 26px 10px 10px 26px; }
-.c27-photo img { display: block; max-width: 100%; max-height: 100%; width: auto; height: 100%; object-fit: contain; }
+.c27-photo { flex: 0 0 46%; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 26px 10px 10px 26px; }
+.c27-photo img { display: block; flex: 1 1 0; max-width: 100%; min-height: 0; width: auto; object-fit: contain; }
+/* À scanner sur l'écran : chaque trait fait un nombre entier de points, sinon les barres bavent */
+.c27-ean { flex: none; display: block; width: 339px; height: 144px; margin-top: 10px; }
 .c27-txt { flex: 1; min-width: 0; padding: 28px 64px 12px 20px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 .c27-logo { display: block; height: 66px; width: auto; max-width: 230px; object-fit: contain; object-position: left center; margin-bottom: 14px; }
 .c27-a { font-size: 17px; color: #8a2346; font-weight: 600; }
@@ -62,10 +64,11 @@
 @keyframes c27-av { from { opacity: 0; transform: translateX(28px); } } @keyframes c27-ar { from { opacity: 0; transform: translateX(-28px); } }
 @media (max-width: 900px) and (orientation: portrait) {
   .c27-page { display: block; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-  .c27-photo { height: 46vh; padding: 16px 0 0; } .c27-txt { padding: 14px 34px 14px; overflow: visible; }
+  .c27-photo { height: 58vh; padding: 16px 0 0; } .c27-txt { padding: 14px 34px 14px; overflow: visible; }
   .c27-logo { height: 56px; margin-bottom: 12px; }
 }
 @media (max-width: 600px) {
+  .c27-ean { width: 282.5px; height: 120px; }
   .c27 .c27-choix button { margin-bottom: 6px; }
   .c27-txt { padding: 12px 20px; } .c27-f h2 { font-size: 26px; } .c27-ds { font-size: 17px; } .c27-f dl { grid-template-columns: 96px 1fr; }
   .c27-g { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); } .c27-q, .c27-s { flex-basis: 100%; } .c27-im { height: 200px; }

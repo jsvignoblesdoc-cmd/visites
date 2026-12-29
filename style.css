@@ -141,6 +141,8 @@ a.bt.fort { color: #fff; }
 .rl .nom { flex: 1; min-width: 0; min-height: 58px; padding: 9px 10px 9px 0; border-radius: 0; }
 .rl .nom small { display: block; font-size: 13px; color: var(--texte-2); }
 .rl .rot { flex: none; width: 74px; text-align: right; font-size: 15px; color: var(--texte-2); padding-right: 14px; }
+.rl .rot.an { width: 84px; color: var(--texte-2); font-weight: 400; }
+.rl .rot.an small { white-space: nowrap; }
 .rl .rot small { display: block; font-size: 12px; font-weight: 400; color: var(--texte-3); }
 /* Les couleurs des rotations, celles du thème sombre de l'app Ventes (assets/design_system.css) */
 .r-bas, .rl .r-bas { color: #ff6a5f; font-weight: 600; } .r-moy, .rl .r-moy { color: #ffb04d; font-weight: 600; } .r-haut, .rl .r-haut { color: #6fd6a8; font-weight: 600; }
@@ -187,7 +189,7 @@ a.bt.fort { color: #fff; }
 #feuille .etats .pil { width: 100%; }
 #feuille .etats .pil:not(.on) { background: none; color: var(--texte-2); border-color: var(--trait); }
 #feuille .etats .ok.on { background: var(--bon); color: #06291a; }
-.duo { display: grid; grid-template-columns: 1fr 1fr; grid-gap: 10px; margin-top: 16px; }
+.duo { display: grid; grid-template-columns: 1fr 1fr; grid-gap: 10px; margin-top: 16px; } .duo .bt { min-width: 0; white-space: normal; }
 .erreur { color: var(--mauvais); margin-top: 10px; }
 #toast { position: fixed; left: 50%; bottom: 26px; z-index: 30; display: flex; align-items: center; max-width: 92%; padding: 6px 8px 6px 18px; min-height: 52px;
   background: #f4ede4; color: #1a1115; border-radius: 14px; opacity: 0; visibility: hidden; -webkit-transform: translate(-50%, 14px); transform: translate(-50%, 14px);
@@ -339,6 +341,7 @@ a.bt.fort { color: #fff; }
 select { -webkit-appearance: none; appearance: none; width: 100%; min-height: 46px; padding: 10px 36px 10px 14px; background: var(--champ); border: 1px solid var(--trait); }
 select:focus { outline: 0; border-color: var(--accent-clair); }
 .lisible { -webkit-user-select: text; user-select: text; } .txt-c { white-space: pre-wrap; }
+.cadre { margin: 6px 0 10px; padding: 10px 14px; border: 1px solid var(--trait); border-radius: 12px; }
 
 /* ── iPad debout : un volet à la fois ── */
 @media (max-width: 900px) {
@@ -351,4 +354,20 @@ select:focus { outline: 0; border-color: var(--accent-clair); }
   .dessus .retour { display: block; }
   .trim { grid-template-columns: 1fr 1fr; }
   .chiffres.cinq b { font-size: 18px; }
+}
+
+/* L'aperçu du bon, sur tout l'écran : les pages telles qu'elles s'impriment */
+#apercu:not(:empty) { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 25; display: flex; flex-direction: column; background: #3a3134; }
+#apercu header { flex: none; display: flex; align-items: center; padding: 10px 12px; background: var(--panneau); border-bottom: 1px solid var(--trait); }
+#apercu h1 { flex: 1; min-width: 0; margin: 0 12px; font-size: 16px; font-weight: 600; line-height: 1.25; text-align: center; outline: none; } #apercu header .bt + .bt { margin-left: 8px; }
+.ap-corps { flex: 1; min-height: 0; padding: 14px 14px 30px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.ap-aide { display: flex; align-items: center; max-width: 740px; margin: 0 auto 12px; line-height: 1.4; color: #f4ede4; } .ap-aide p { flex: 1; min-width: 0; margin: 0; } .ap-aide button { flex: none; min-height: 44px; margin-left: 14px; padding: 0 4px; text-decoration: underline; }
+@media (max-width: 600px) { #apercu h1 { font-size: 13px; margin: 0 8px; } #apercu header .bt { padding: 10px 12px; } .ap-aide { font-size: 14px; } .ap-aide button { max-width: 84px; white-space: normal; } }
+.ap-page { max-width: 740px; margin: 0 auto 14px; padding: 3% 0; background: #fff; } .ap-page svg { display: block; width: 100%; height: auto; }
+@page { size: A4; margin: 8mm 0; }
+@media print {
+  html, body { height: auto; overflow: visible; background: #fff; }
+  #app, #feuille, #catalogue, #toast, #annonce, #apercu header, .ap-aide { display: none !important; }
+  #apercu:not(:empty), .ap-corps { position: static; display: block; padding: 0; overflow: visible; background: #fff; }
+  .ap-page { max-width: none; margin: 0; padding: 0; page-break-inside: avoid; page-break-after: always; } .ap-page:last-child { page-break-after: auto; }
 }
