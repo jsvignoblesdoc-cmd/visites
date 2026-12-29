@@ -203,7 +203,7 @@ function situations(o) {
   s.nouveaux = clefs(n).filter(function (c) { return n[c].ca > 0 && !(p[c] && p[c].ca > 0); }).map(function (c) { return {c: c, n: n[c].ca, p: 0, r: n[c].r}; }).sort(function (a, b) { return b.n - a.n; });
   return s;
 }
-// Ventes par cuvée (pages/04_Cuvées.py). f : {an, cmp, coul: [] = toutes, sans}
+// Ventes de bouteilles (pages/04_Cuvées.py). f : {an, cmp, coul: [] = toutes, sans}
 function cuvees(f) {
   var an = f.an, av = String(an - (f.cmp === 'n2' ? 2 : 1)), k = f.sans ? 5 : 3, pc = D.pc, d = -1, o = {an: an, av: av, l: {}, coul: {}, mois: {}, q: 0, ca: 0, q1: 0, ca1: 0, nb: 0, cours: null}, j, m, a, x, i;
   var toutes = !f.coul.length || f.coul.length === D.gammes.length, tot = toutes && D.tot.length, w = D.semaine;
@@ -292,9 +292,9 @@ var calcul = {poser: poser, accueil: accueil, perf: perf, cuvees: cuvees, cuvee:
 // ── Écrans ──────────────────────────────────────────────────────────────────────────────────────────────
 var T, V = {e: 'accueil', an: '', mois: [], reps: [], sans: false, sansc: true, cmp: 'n1', met: 'ca', metc: 'q', sel: null, tab: false, tout: false, dix: false, coul: [], dom: '', fin: false, tri: 'ca', q: {}, pli: '', sit: '',
   k: '', o: 'ventes', g: '', bm: 0, ba: 0, aan: 0, afin: false, pile: [], n: 40};
-var MENU = [['accueil', 'Accueil', 'CA, à traiter, meilleurs clients'], ['perf', 'Performances', 'Évolution, projection, clients à surveiller'], ['clients', 'Clients', 'En baisse, perdus, nouveaux, en hausse'],
-  ['cuvees', 'Ventes par cuvée', 'Bouteilles et CA, hausses et baisses'], ['produits', 'Catalogue', 'Prix, clients, codes-barres, promotions'], ['tarifs', 'Tarifs', 'Les prix de chaque enseigne'],
-  ['tendance', 'Analyse tendance', 'Prévu et vendu, mois et année'], ['accords', 'Accords et objectifs', 'RFA, remises, sponsoring']];
+var MENU = [['accueil', 'Accueil', 'CA, à traiter, meilleurs clients'], ['perf', 'Performances', 'Évolution, projection, clients à surveiller'], ['tendance', 'Analyse tendance', 'Prévu et vendu, mois et année'],
+  ['clients', 'Clients', 'En baisse, perdus, nouveaux, en hausse'], ['accords', 'Accords et objectifs', 'RFA, remises, sponsoring'], ['produits', 'Catalogue cuvées', 'Prix, clients, codes-barres, promotions'],
+  ['tarifs', 'Tarifs par enseigne', 'Les prix de chaque enseigne'], ['cuvees', 'Ventes de bouteilles', 'Bouteilles et CA, hausses et baisses']];
 function e(t) { return T.e(t); }
 function ch(a, v, t, on) { return '<button data-a="' + a + '" data-v="' + e(v) + '" aria-pressed="' + !!on + '" class="' + (on ? 'on' : '') + '">' + t + '</button>'; }
 function puces(l) { return '<div class="puces serre">' + l.join('') + '</div>'; }

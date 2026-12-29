@@ -9,7 +9,7 @@
 if (window.top !== window.self) { return; }
 
 var API = 'https://api.github.com/repos/', FORMAT = 1;
-var VERSION = 'visites-e14f01b1cfe3';    // écrit par outils/visites_installer.py, comme dans sw.js
+var VERSION = 'visites-d78f0a590859';    // écrit par outils/visites_installer.py, comme dans sw.js
 var ETATS = {ok: 'OK', chg: 'À changer', rup: 'Rupture', rentrer: 'À rentrer'};
 var SUIVANT = {ok: 'chg', chg: 'rup', rup: 'rentrer', rentrer: 'ok'};
 var AVIS = {tourne: 'tourne bien', surveiller: 'à surveiller', progres: 'en progrès', faible: 'ne tourne pas', tot: 'trop tôt pour juger',
@@ -713,8 +713,8 @@ function ligne(c, detail) {
     '<span><b>' + e(c.nom) + '</b><small>' + (e(detail) || '\u00a0') + '</small>' + (p && !fait ? '<small class="att">' + pl(p, 'promo', 'promos') + ' à anticiper</small>' : '') + '</span><em>' + (fait ? '<span class="pos">Vu</span>' : evolution(c)) + '</em></button>';
 }
 // Deux apps en une : les visites, et les écrans de l'app Ventes
-// Le menu de l'app en ligne (core/nav.py) : mêmes groupes, noms et couleurs, sans ce qui ne se fait que là-bas (Commander, Réglages,
-// Importer, Administration). Déplié à côté des écrans de ventes, étroit à côté des visites et quand l'iPad est debout.
+// Le menu de l'app en ligne (core/nav.py), en parties depuis le 29/12/2026 : mêmes noms, même ordre, sans ce qui ne se fait que là-bas
+// (Catalogue clients, Stock entrepôt, Commande stock, Administration). Les tarifs, rangés là-bas dans « Catalogue cuvées », ont ici leur entrée. Déplié à côté des écrans de ventes, étroit à côté des visites et quand l'iPad est debout.
 var ICONES = {
   visites: '<rect x="4" y="5.5" width="16" height="14.5" rx="2.2"/><path d="M4 10.5h16M8.5 3.5v4M15.5 3.5v4M8.5 15l2.3 2.2 4.4-4.2"/>',
   montrer: '<path d="M7 3.8h2.6v4.4c0 1.5 1.7 2 1.7 4.4V19a1.2 1.2 0 0 1-1.2 1.2H6.5A1.2 1.2 0 0 1 5.3 19v-6.4c0-2.4 1.7-2.9 1.7-4.4zM5.3 13.5h6M14.8 8.5h5.4M14.8 12.5h5.4M14.8 16.5h3.6"/>',
@@ -729,10 +729,10 @@ var ICONES = {
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>'
 };
 // [clé, nom, nom court quand le menu est étroit]
-var MENU = [['Terrain', [['visites', 'Visites', 'Visites'], ['montrer', 'Catalogue 2027', 'Vins 2027']]],
-  ['Suivre', [['accueil', 'Accueil', 'Accueil'], ['clients', 'Clients', 'Clients'], ['perf', 'Performances', 'Perf.']]],
-  ['Cuvées', [['cuvees', 'Ventes par cuvée', 'Cuvées'], ['tendance', 'Analyse tendance', 'Tendance'], ['produits', 'Catalogue', 'Catalogue']]],
-  ['Gérer', [['accords', 'Accords et objectifs', 'Accords'], ['tarifs', 'Tarifs', 'Tarifs']]]];
+var MENU = [['Dashboard et analyse', [['accueil', 'Accueil', 'Accueil'], ['perf', 'Performances', 'Perf.'], ['tendance', 'Analyse tendance', 'Tendance']]],
+  ['Commercial', [['clients', 'Clients', 'Clients'], ['visites', 'Visites clients', 'Visites'], ['accords', 'Accords et objectifs', 'Accords'], ['produits', 'Catalogue cuvées', 'Catalogue'],
+    ['tarifs', 'Tarifs par enseigne', 'Tarifs'], ['montrer', 'Catalogue 2027', 'Vins 2027']]],
+  ['Stock et bouteilles', [['cuvees', 'Ventes de bouteilles', 'Bouteilles']]]];
 var etroit = window.matchMedia('(max-width: 900px)');
 function icone(k) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONES[k] + '</svg>'; }
 function replie() { return S.mode !== 'ventes' || etroit.matches; }
@@ -805,7 +805,7 @@ function listeHtml() {
   h += d.l.map(function (c) { return ligne(c, [ville(c), priorite(c).dit].filter(Boolean).join(' · ') || c.sit); }).join('');
   if (d.plus.length) { h += '<div class="sous"><h2>En plus aujourd\'hui</h2></div>' + d.plus.map(function (c) { return ligne(c, dit(c)); }).join(''); }
   if (!d.l.length && !d.plus.length) {
-    h += '<p class="aide">Aucun client rangé au ' + JOURS[j] + (S.rep ? ' pour ' + e(S.rep) : '') + '. Ouvrez un client et touchez « Jour de visite », ou réglez-les tous d\'un coup dans l\'app Ventes : Gérer, Administration, iPad.</p>';
+    h += '<p class="aide">Aucun client rangé au ' + JOURS[j] + (S.rep ? ' pour ' + e(S.rep) : '') + '. Ouvrez un client et touchez « Jour de visite », ou réglez-les tous d\'un coup dans l\'app Ventes : Visites clients, « Jours de visite ».</p>';
   }
   l = mesClients().filter(function (c) { return d.l.indexOf(c) < 0 && d.plus.indexOf(c) < 0; }).map(priorite).filter(function (y) { return y.n > 15; }).sort(function (a, b) { return b.n - a.n; }).slice(0, 15);
   if (l.length) {
@@ -1307,7 +1307,7 @@ function feuilleEnvois() {
     '<p class="petit">App version ' + VERSION.slice(8) + (maj.prete ? '. Une nouvelle version est prête.' : S.reseau === 'ok' && maj.vue ? ', la dernière.' : '.') + '</p>' + (maj.prete ? '<button class="bt fort large" data-a="maj">Installer la nouvelle version</button>' : '') +
     (S.paq.manque.length ? '<p class="neg" style="margin-top:8px">Fiches absentes, leur calcul a échoué dans l\'app Ventes : ' + e(S.paq.manque.map(function (x) { return x[1]; }).join(', ')) + '.</p>' : '') +
     (S.reseau === 'refuse' ? '' : '<button class="bt fort large" style="margin-top:14px" data-a="sync">Synchroniser maintenant</button>') +
-    (S.pannes.length ? '<h3>Bons de commande pas partis</h3>' + S.pannes.map(function (x) { return '<div class="ct"><div><b>' + e(x[0].nom) + ', ' + montant(x[1].apres) + ' HT</b><small class="neg">' + e(x[1].dit) + '</small></div></div>'; }).join('') + '<p class="petit">Dans l\'app Ventes, Gérer, Administration, iPad : « Bons de commande » permet de les renvoyer.</p>' : '') +
+    (S.pannes.length ? '<h3>Bons de commande pas partis</h3>' + S.pannes.map(function (x) { return '<div class="ct"><div><b>' + e(x[0].nom) + ', ' + montant(x[1].apres) + ' HT</b><small class="neg">' + e(x[1].dit) + '</small></div></div>'; }).join('') + '<p class="petit">Dans l\'app Ventes, Visites clients : « Bons de commande » permet de les renvoyer.</p>' : '') +
     (S.ops.length ? '<h3>Pas encore reprises par l\'app Ventes</h3>' : '') + S.ops.slice().sort(function (a, b) { return (b.refus ? 1 : 0) - (a.refus ? 1 : 0) || b.n - a.n; }).map(function (o) {
       return '<div class="ct"><div><b>' + e(parId[o.c] ? parId[o.c].nom : 'Client n° ' + o.c) + '</b><small class="lisible">' + e(decrire(o)) + '</small><small>' + (o.refus ? '<span class="neg">Refusée : ' + e(o.refus) + '</span>' : o.parti ? 'Envoyée, en attente de l\'app Ventes' : '<span class="att">À envoyer</span>') + '</small></div>' +
         (o.refus ? (o.k === 'commande' ? '<button class="bt fin" data-a="reprendre" data-v="' + o.id + '">Reprendre</button>' : '<button class="bt fin" data-a="renvoyer" data-v="' + o.id + '">Renvoyer</button>') + '<button class="bt fin" data-a="vu" data-v="' + o.id + '">Effacer</button>' : '') + '</div>';
@@ -1367,7 +1367,7 @@ function feuilleBon() {
   feuille('Bon ' + e(b.num), '<p class="' + ({envoye: 'pos', echec: 'neg', doute: 'neg'}[b.etat] || 'att') + '" style="margin-bottom:12px">' + e(b.dit) + '</p>' +
     '<button class="bt fort large" id="ouvrir-pdf" data-a="apercu">Voir le PDF, l\'envoyer ou l\'imprimer</button>' +
     (FICHIERS ? '' : '<div class="duo"><button class="bt fin" id="message" data-a="message">Envoyer en texte avec Gmail</button><button class="bt fin" id="safari" data-a="safari">Passer par Safari</button></div>') + papier(b, calculer(b)) +
-    ({echec: 1, doute: 1}[b.etat] ? '<p class="petit">Dans l\'app Ventes, Gérer, Administration, iPad : « Bons de commande » permet de le renvoyer.</p>' : '') +
+    ({echec: 1, doute: 1}[b.etat] ? '<p class="petit">Dans l\'app Ventes, Visites clients : « Bons de commande » permet de le renvoyer.</p>' : '') +
     '<div class="duo"><button class="bt fin" data-a="reprendre" data-v="' + e(b.id) + '">Recommander la même chose</button><button class="bt fort" data-a="fermer">Fermer</button></div>' +
     (S.paq.oter ? '<button class="plus efface" data-a="oterbon" data-v="' + e(b.id) + '">Supprimer ce bon</button>' : ''), 'large');
 }
