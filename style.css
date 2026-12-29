@@ -207,6 +207,7 @@ a.bt.fort { color: #fff; }
 @keyframes monte { from { transform: translateY(26px); } }
 @media (prefers-reduced-motion: reduce) {
   .nav.large, .voile { animation: none; }
+  .tire .note.bon { transition: none; }
   #feuille .entre .pan { animation: none; }
   #toast, #toast.on { -webkit-transform: translate(-50%, 0); transform: translate(-50%, 0); }
   .bt:active, .pil:active { -webkit-transform: none; transform: none; opacity: .7; }
@@ -246,6 +247,15 @@ a.bt.fort { color: #fff; }
 .pli > div { padding-bottom: 18px; }
 .note.bon { display: block; width: 100%; border-radius: 0; } .note.bon b { display: block; font-size: 17px; margin: 2px 0; }
 .note.bon small { display: block; } .note small.pos { color: var(--bon); } .note small.neg { color: var(--mauvais); } .note small.att { color: var(--alerte); }
+/* Un bon glissé vers la gauche découvre « Supprimer » ; fermée, la ligne le cache aussi aux lecteurs d'écran, la fenêtre du bon l'a aussi */
+.tire { position: relative; overflow: hidden; border-bottom: 1px solid var(--trait-2); }
+.tire .note.bon { position: relative; border-bottom: 0; background: var(--fond); transition: transform 220ms var(--ease-out); }
+.tire .sup { position: absolute; top: 0; right: 0; bottom: 0; width: 124px; border-radius: 0; background: #b3263f; color: #fff; font-weight: 600; text-align: center; visibility: hidden; transition: visibility 0s 220ms; }
+.tire.va .sup, .tire.ouverte .sup { visibility: visible; transition: none; }
+.tire.va .note.bon { transition: none; } .tire.ouverte .note.bon { -webkit-transform: translateX(-124px); transform: translateX(-124px); }
+.plus.efface { margin-top: 10px; color: var(--mauvais); }
+#safari { margin-top: 14px; } #ouvrir-pdf { margin-bottom: 16px; }
+.etapes { margin: 14px 0 4px; padding-left: 24px; line-height: 1.5; } .etapes li { margin-bottom: 10px; }
 .barre p { flex: 1; color: var(--texte-2); font-size: 15px; }
 .barre .bt.large { margin: 0; }
 .barre.deux { display: grid; grid-template-columns: 1fr 1fr; grid-gap: 10px; } .barre.deux .bt { margin: 0; }

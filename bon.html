@@ -27,13 +27,17 @@ textarea { font-size: 16px; margin-bottom: 12px; }
 <p id="dit"></p>
 <button class="bt fort" id="partager" hidden>Envoyer avec Gmail ou une autre app</button>
 <a class="bt fort" id="ouvrir" hidden>Ouvrir le PDF</a>
+<p id="attend" role="status" hidden>Préparation du PDF, quelques secondes la première fois…</p>
+<div id="aide-safari" hidden>
+<ol><li>Touchez « Ouvrir le PDF ».</li><li>Touchez Partager, en haut à droite : un carré avec une flèche vers le haut.</li><li>Choisissez Gmail ou Mail : le PDF est joint au message. Pour l'objet, collez : le nom du client est copié.</li></ol>
+</div>
 <div id="aide" hidden>
-<ol><li>Touchez « Ouvrir le PDF ».</li><li>Touchez le bouton Partager d'iOS : un carré avec une flèche vers le haut.</li><li>Choisissez Gmail ou Mail : le PDF est joint au message. « Enregistrer dans Fichiers » le garde sur l'iPad.</li></ol>
-<p>Pas de bouton Partager sur cet écran ? Copiez l'adresse et ouvrez-la dans Safari, il y est toujours.</p>
+<p>Pour revenir du PDF, glissez le doigt depuis le bord gauche de l'écran.</p>
+<p>Pour le joindre à un mail, copiez l'adresse et ouvrez-la dans Safari : le bouton Partager n'existe que là.</p>
 <button class="bt fin" id="copier">Copier l'adresse pour Safari</button>
-<textarea id="adresse" rows="3" aria-label="Adresse de cette page" readonly hidden></textarea>
 <p id="copie" role="status"></p>
 </div>
+<textarea id="adresse" rows="3" aria-label="Texte à copier" readonly hidden></textarea>
 <a class="bt fin" id="revenir" href="index.html" hidden>Revenir à Visites</a>
 </main>
 <script src="pdf.js"></script>

@@ -9,7 +9,7 @@
 if (window.top !== window.self) { return; }
 
 var API = 'https://api.github.com/repos/', FORMAT = 1;
-var VERSION = 'visites-4ff96dfed095';    // écrit par outils/visites_installer.py, comme dans sw.js
+var VERSION = 'visites-6992824c1fd5';    // écrit par outils/visites_installer.py, comme dans sw.js
 var ETATS = {ok: 'OK', chg: 'À changer', rup: 'Rupture', rentrer: 'À rentrer'};
 var SUIVANT = {ok: 'chg', chg: 'rup', rup: 'rentrer', rentrer: 'ok'};
 var AVIS = {tourne: 'tourne bien', surveiller: 'à surveiller', progres: 'en progrès', faible: 'ne tourne pas', tot: 'trop tôt pour juger',
@@ -360,7 +360,7 @@ function saisir(cid, k, champs) {
 function suivre(o) {
   if (!S.visite || S.visite.c !== o.c || /^(note|relance|visite|jours|place)$/.test(o.k)) { return; }
   S.visite.faits = S.visite.faits.filter(function (a) { return o.k !== 'etat' || a.k !== 'etat' || cle(a.ref) !== cle(o.ref); });
-  S.visite.faits.push({id: o.id, k: o.k, ref: o.ref, etat: o.etat, par: o.par, name: o.name, role: o.role, num: o.k === 'commande' ? numBon(o) : '', apres: o.apres});
+  S.visite.faits.push({id: o.id, k: o.k, ref: o.ref, etat: o.etat, par: o.par, name: o.name, role: o.role, num: o.k === 'commande' ? numBon(o) : '', apres: o.apres, bon: o.bon});
   garderReste();
 }
 function annuler(id) {
@@ -399,6 +399,7 @@ function fiche(cid) {
     else if (o.k === 'commande') {
       f.bons.unshift({id: o.id, num: numBon(o), le: o.t, avant: o.avant, apres: o.apres, etat: o.mails.length ? 'local' : 'main', lignes: o.lignes, pieds: o.pieds, mails: o.mails, rem: o.rem, rep: o.rep, liv: o.liv || '',
         dit: !o.mails.length ? 'Envoi avec Gmail' : o.parti ? 'Transmis, l\'app Ventes va l\'envoyer à ' + o.mails.join(', ') : 'Partira dès qu\'il y aura du réseau, à ' + o.mails.join(', ')});
+    } else if (o.k === 'oterbon') { f.bons = f.bons.filter(function (b) { return b.id !== o.bon; });
     } else if (o.k === 'place' && i >= 0) {
       var y = f.rayon.splice(i, 1)[0], d = o.devant ? ou(o.devant) : -1;
       if (d < 0 && o.derriere) { d = ou(o.derriere) + 1 || -1; }
@@ -584,8 +585,9 @@ function totaux(b) {
 function lienPdf(b) {
   return 'bon.html#' + btoa(unescape(encodeURIComponent(JSON.stringify(pourPdf(b))))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
-// Ouvre Gmail sur un message prêt. iOS ne laisse pas une page y joindre un fichier : le PDF y est un lien, et « Partager le PDF » le joint
-function lienGmail(b) {
+// Le message du bon, écrit en entier. Une app de l'écran d'accueil ne donne à Gmail que du texte sous iOS 12 : ni fichier, ni objet, et
+// l'adresse « googlegmail: » y est refusée (vu sur son iPad le 29/12/2026). Le PDF y est donc un lien ; pour le joindre, voir « safari »
+function texteMail(b) {
   var t = calculer(b), txt = ['Bonjour,', '', 'Bon de commande ' + b.num + ' du ' + dmy(b.le), b.c.nom + (b.c.ville ? ' (' + b.c.ville + ')' : '') + (b.c.code ? ', code client ' + b.c.code : '')];
   if (b.liv) { txt.push('Livraison souhaitée : ' + jourDit(b.liv)); }
   txt.push('');
@@ -594,21 +596,19 @@ function lienGmail(b) {
   totaux(b).forEach(function (x) { txt.push(x[0] + ' : ' + x[1]); });
   if (b.rem) { txt.push('', 'Remarque : ' + b.rem); }
   txt.push('', 'Le bon en PDF, à ouvrir ou à imprimer :', new URL(lienPdf(b), location.href).href, '', b.rep || 'Vignobles D\'Oc');
-  return 'googlegmail:///co?to=' + encodeURIComponent(S.mails) + '&subject=' + encodeURIComponent(nomClair(b)) + '&body=' + encodeURIComponent(txt.join('\r\n').replace(/[\u00a0\u202f]/g, ' ').replace(/\u2212/g, '-'));
+  return txt.join('\n').replace(/[\u00a0\u202f]/g, ' ').replace(/\u2212/g, '-');
 }
-// iOS n'ouvre la feuille de partage que pendant le toucher : le PDF est donc fabriqué dès que le bon s'affiche.
-// Un appareil récent partage un fichier ; iOS 12 à 14 n'accepte qu'une adresse : le PDF entier y est alors écrit
+// Un appareil récent (iOS 15 et plus) partage un fichier : le PDF part alors en pièce jointe, d'ici
+var FICHIERS = (function () { try { return !!navigator.canShare && navigator.canShare({files: [new File(['a'], 'a.pdf', {type: 'application/pdf'})]}); } catch (x) { return false; } })();
+// La feuille de partage ne s'ouvre que pendant le toucher : le PDF est donc fabriqué dès que le bon s'affiche
 var pret = null;
 function preparerPdf(b, puis) {
   var c = lienPdf(b), nom = nomPdf(b);
-  if (pret && pret.c === c) { return; }
+  if (!FICHIERS || (pret && pret.c === c)) { return; }
   pret = null;
   window.BonPdf.faire(pourPdf(b)).then(function (blob) {
-    var l = new FileReader(), f = null;
-    try { f = new File([blob], nom, {type: 'application/pdf'}); } catch (x) { f = null; }
-    if (f && !(navigator.canShare && navigator.canShare({files: [f]}))) { f = null; }
-    l.onload = function () { pret = {c: c, nom: nom, quoi: f ? {files: [f]} : {title: nom.replace(/\.pdf$/, ''), url: l.result}}; puis(); };
-    l.readAsDataURL(blob);
+    pret = {c: c, quoi: {files: [new File([blob], nom, {type: 'application/pdf'})]}};
+    puis();
   }).catch(function () {});
 }
 function lu(t) { var x = parseFloat(String(t).replace(/\s/g, '').replace(',', '.')); return isNaN(x) ? -1 : x; }
@@ -867,7 +867,8 @@ function noteHtml(n) {
     (n.suivi ? '<small class="' + (n.fait ? '' : 'att') + '">' + (n.fait ? 'Relance faite' : 'À relancer le ' + dmy(n.suivi)) + '</small>' : '') + '</div>';
 }
 function bonLigne(b) {
-  return '<button class="note bon" data-a="bon" data-v="' + e(b.id) + '"><small>Commande · ' + dmy(b.le) + ' · ' + e(b.num) + '</small><b>' + montant(b.apres) + ' HT</b><small class="' + ({envoye: 'pos', echec: 'neg', doute: 'neg'}[b.etat] || 'att') + '">' + e(b.dit) + '</small></button>';
+  var h = '<button class="note bon" data-a="bon" data-v="' + e(b.id) + '"><small>Commande · ' + dmy(b.le) + ' · ' + e(b.num) + '</small><b>' + montant(b.apres) + ' HT</b><small class="' + ({envoye: 'pos', echec: 'neg', doute: 'neg'}[b.etat] || 'att') + '">' + e(b.dit) + '</small></button>';
+  return S.paq.oter ? '<div class="tire' + (tire === b.id ? ' ouverte' : '') + '" data-bon="' + e(b.id) + '"><button class="sup" data-a="oterbon" data-v="' + e(b.id) + '" aria-label="Supprimer le bon ' + e(b.num) + '">Supprimer</button>' + h + '</div>' : h;
 }
 var ONGLETS = {
   essentiel: function (f, c) {
@@ -996,7 +997,7 @@ function rendre(garde) {
   var app = $('#app'), a = $('#liste'), b = $('#corps'), ya = a ? a.scrollTop : 0, yb = b ? b.scrollTop : 0, actif = document.activeElement, ou = $('#feuille .fond') ? null : repere(actif);
   // Des fiches arrivent pendant une recherche : on ne remplace pas le champ sous le doigt
   // … ni la liste pendant qu'on y déplace une cuvée
-  if (glisse || (garde === true && actif && /^(q|qt|vq.*)$/.test(actif.id))) { etatReseau(); return; }
+  if (glisse || tirant || (garde === true && actif && /^(q|qt|vq.*)$/.test(actif.id))) { etatReseau(); return; }
   if (!S.cle || !S.paq) { app.className = ''; app.innerHTML = accueil(); return; }
   if (S.cid && !parId[S.cid]) { S.cid = null; }
   app.className = (S.mode === 'ventes' ? 'ventes fiche' + (S.cid || Vt.V.k ? ' dessus' : '') : S.cid ? 'fiche' : '') + (S.menu && replie() ? ' ecarte' : '');
@@ -1005,6 +1006,7 @@ function rendre(garde) {
   if ($('#liste')) { $('#liste').scrollTop = ya; }
   if ($('#corps') && garde !== 'haut') { $('#corps').scrollTop = yb; }
   if (S.ranger) { ecouterPoignees(); }
+  ecouterLignes();
   etatReseau();
 }
 // L'écran est redessiné à chaque geste : on retrouve le bouton où l'on était
@@ -1032,6 +1034,52 @@ function pasDe(ref, n) {
   var x = fiche(S.cid).rayon.filter(function (r) { return cle(r.ref) === cle(ref); })[0];
   deplacer(ref, fiche(S.cid).rayon.filter(function (r) { return r.ray === x.ray; }).indexOf(x) + n);
 }
+
+// ── Supprimer un bon : sa ligne glissée vers la gauche découvre « Supprimer » ──
+var tire = null, tirant = false, LARGE = 124;      // tire : le bon dont la ligne est ouverte ; tirant : un doigt la déplace
+function ecouterLignes() {
+  Array.prototype.forEach.call(document.querySelectorAll('.tire'), function (r) {
+    var d = r.lastChild, x0 = 0, y0 = 0, base = 0, x = 0, sens = 'haut', vu = [];      // vu : les dernières positions du doigt, [heure, x]
+    r.addEventListener('touchstart', function (ev) {
+      sens = ev.touches.length > 1 ? 'haut' : '';
+      x0 = ev.touches[0].clientX; y0 = ev.touches[0].clientY; x = 0; vu = [[Date.now(), 0]];
+      base = r.classList.contains('ouverte') ? -LARGE : 0;
+    }, {passive: true});
+    r.addEventListener('touchmove', function (ev) {
+      var y = ev.touches[0].clientY - y0;
+      x = ev.touches[0].clientX - x0;
+      vu = vu.slice(-4).concat([[Date.now(), x]]);
+      // Les premiers millimètres disent si le doigt fait défiler la liste ou tire la ligne
+      if (!sens && Math.max(Math.abs(x), Math.abs(y)) > 7) {
+        sens = Math.abs(x) > Math.abs(y) ? 'cote' : 'haut';
+        if (sens === 'cote') { tirant = true; r.classList.add('va'); }
+      }
+      if (sens !== 'cote') { return; }
+      ev.preventDefault();
+      d.style.transform = 'translateX(' + Math.max(-LARGE - 24, Math.min(0, base + x)) + 'px)';
+    }, {passive: false});
+    function lacher(ev) {
+      if (sens !== 'cote') { return; }
+      // Un geste vif décide par son sens, un geste lent par la distance
+      var v = (x - vu[0][1]) / Math.max(1, Date.now() - vu[0][0]), ouvre = ev.type === 'touchend' && (Math.abs(v) > 0.25 ? v < 0 : base + x < -LARGE / 2);
+      sens = 'haut';
+      tirant = false;
+      r.classList.remove('va');
+      d.style.transform = '';
+      r.classList.toggle('ouverte', ouvre);
+      tire = ouvre ? r.getAttribute('data-bon') : null;
+    }
+    r.addEventListener('touchend', lacher);
+    r.addEventListener('touchcancel', lacher);
+  });
+}
+function fermerLigne() {
+  var r = $('.tire.ouverte');
+  tire = null;
+  if (r) { r.classList.remove('ouverte'); }
+}
+// Toucher ailleurs referme la ligne ouverte
+document.addEventListener('touchstart', function (ev) { var r = tire && $('.tire.ouverte'); if (tire && !(r && r.contains(ev.target))) { fermerLigne(); } }, {passive: true});
 
 // ── Déplacer une cuvée : un doigt sur les trois traits, elle suit ; un trait montre où elle ira ──
 // Safari 12 n'a ni Pointer Events ni « touch-action: none » : événements tactiles, avec preventDefault pour que la liste ne défile pas
@@ -1178,7 +1226,8 @@ function feuilleNote() {
 // Ce qui a été fait au rayon pendant la visite, écrit tout seul dans le compte rendu
 function resume() {
   function n(r) { return cuvee(r)[0]; }
-  return S.visite.faits.map(function (o) {
+  var otes = S.visite.faits.map(function (o) { return o.k === 'oterbon' ? o.bon : ''; });
+  return S.visite.faits.filter(function (o) { return otes.indexOf(o.id) < 0; }).map(function (o) {
     if (o.k === 'etat' && o.etat === 'chg') { return 'À changer : ' + n(o.ref) + (o.par ? ', par ' + n(o.par) : ''); }
     if (o.k === 'etat' && o.etat !== 'ok') { return ETATS[o.etat] + ' : ' + n(o.ref); }
     if (o.k === 'ajout') { return 'Entrée en rayon : ' + n(o.ref); }
@@ -1207,7 +1256,7 @@ function decrire(o) {
   var n = o.ref ? cuvee(o.ref)[0] : '';
   return {note: (TYPES[o.type] || 'Note') + ' : ' + (o.txt || '') + (o.suivi ? '\nÀ relancer le ' + dmy(o.suivi) : ''), relance: 'Relance faite', contact: 'Contact : ' + [o.role, o.name, o.phone, o.email, o.notes].filter(Boolean).join(' · '),
     etat: n + ' : ' + ETATS[o.etat] + (o.par ? ', par ' + cuvee(o.par)[0] : ''), ajout: 'Ajout : ' + n, retrait: 'Retrait : ' + n, echange: 'Échange : ' + n + ' par ' + (o.par ? cuvee(o.par)[0] : ''),
-    place: 'Changée de place : ' + n, jours: 'Jour de visite : ' + (enMots(o.jours || []) || 'aucun'), visite: 'Visite du ' + dmy(o.debut) + (o.txt ? ' : ' + o.txt : '') + (o.suivi ? '\nÀ relancer le ' + dmy(o.suivi) : ''),
+    oterbon: 'Bon de commande supprimé : ' + o.num + ', ' + montant(o.apres || 0) + ' HT', place: 'Changée de place : ' + n, jours: 'Jour de visite : ' + (enMots(o.jours || []) || 'aucun'), visite: 'Visite du ' + dmy(o.debut) + (o.txt ? ' : ' + o.txt : '') + (o.suivi ? '\nÀ relancer le ' + dmy(o.suivi) : ''),
     commande: 'Bon de commande ' + numBon(o) + ' : ' + montant(o.apres) + ' HT, ' + pl((o.lignes || []).length, 'produit', 'produits') + ((o.mails || []).length ? ', pour ' + o.mails.join(', ') : ', à envoyer avec Gmail')}[o.k];
 }
 function feuilleEnvois() {
@@ -1245,17 +1294,27 @@ function papier(b, t, modif) {
     }).join('') +
     '<dl>' + totaux(b).map(function (x, i, l) { var g = i === l.length - 1 ? ' class="fort"' : ''; return '<dt' + g + '>' + e(x[0]) + '</dt><dd' + g + '>' + x[1] + '</dd>'; }).join('') + '</dl>' + (b.rem && !modif ? '<p><b>Remarque</b><br>' + e(b.rem) + '</p>' : '') + '</div>';
 }
-// Le nom du client, à coller dans l'objet quand le PDF part en pièce jointe : Gmail ne se laisse pas remplir depuis Partager
-function copierObjet() {
-  var b = fiche(S.cid), t = document.createElement('textarea');
-  t.value = nomClair({c: b.c});
+function copier(texte) {
+  var t = document.createElement('textarea'), ok = false;
+  t.value = texte;
   t.setAttribute('readonly', '');
   t.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
   document.body.appendChild(t);
   t.select();
   t.setSelectionRange(0, t.value.length);
-  try { document.execCommand('copy'); } catch (x) { /* sans presse-papiers, l'objet se tape à la main */ }
+  try { ok = document.execCommand('copy'); } catch (x) { ok = false; }
   document.body.removeChild(t);
+  return ok;
+}
+// Ouvre la feuille de partage sur le message du bon. Le nom du client est copié : Gmail ne laisse pas remplir l'objet
+function partagerMessage(b) {
+  copier(nomClair(b));
+  if (!navigator.share) { location.href = 'mailto:?subject=' + encodeURIComponent(nomClair(b)) + '&body=' + encodeURIComponent(texteMail(b)); return; }
+  navigator.share({text: texteMail(b)}).catch(function (x) { if (!x || x.name !== 'AbortError') { toast('L\'iPad refuse le partage. Fermez Visites, rouvrez-la et réessayez.'); } });
+}
+function leBon(id) {
+  var b = fiche(S.cid).bons.filter(function (x) { return x.id === id; })[0];
+  return b && Object.assign({}, b, {c: fiche(S.cid).c});
 }
 function livDite(s) { return s ? 'Livraison souhaitée : <b>' + jourDit(s) + '</b>' : 'Pas de date de livraison'; }
 function feuilleRelire() {
@@ -1266,20 +1325,30 @@ function feuilleRelire() {
   if (x.mails === undefined) { x.mails = S.mails; }
   feuille('Relire le bon', offreLigne(S.cid) + papier(b, t, true) + '<p class="petit">Touchez un produit pour changer sa quantité, son prix ou son offre.</p><label for="liv">Livraison souhaitée</label><input id="liv" type="date" min="' + jour() + '" value="' + e(b.liv) + '"><label for="rem">Remarque sur le bon (facultatif)</label><textarea id="rem" style="min-height:70px" placeholder="Livraison, horaires, référence du magasin">' + e(b.rem) + '</textarea>' +
     '<label for="mails">Destinataire (facultatif, gardé pour la prochaine fois)</label><input id="mails" type="email" multiple autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="commandes@exemple.fr" value="' + e(x.mails) + '" aria-describedby="err">' +
-    '<p class="erreur" id="err" role="alert"></p><button class="bt fort large" data-a="commander" data-v="gmail">Envoyer avec Gmail</button><p class="petit">Le bon est enregistré, puis Gmail s\'ouvre : objet ' + e(nomClair(b)) + ', commande écrite dans le message et lien vers le PDF.</p>' +
+    '<p class="erreur" id="err" role="alert"></p><button class="bt fort large" data-a="commander" data-v="gmail">Envoyer avec Gmail</button><p class="petit">Le bon est enregistré, puis choisissez Gmail : la commande est écrite dans le message, avec un lien vers le PDF. Pour l\'objet, collez : ' + e(nomClair(b)) + ' est déjà copié.</p>' +
     '<div class="duo"><button class="bt fin" data-a="fermer">' + (x.retour ? 'Retour' : 'Continuer la saisie') + '</button><button class="bt fin" data-a="commander" data-v="main">Enregistrer sans envoyer</button></div>', 'large');
 }
 function feuilleBon() {
-  var b = fiche(S.cid).bons.filter(function (x) { return x.id === S.feuille.id; })[0];
+  var b = leBon(S.feuille.id);
   if (!b) { fermer(); return; }
-  b = Object.assign({}, b, {c: fiche(S.cid).c});
   preparerPdf(b, function () { if (S.feuille && S.feuille.type === 'bon' && S.feuille.id === b.id) { feuilleBon(); } });
   feuille('Bon ' + e(b.num), '<p class="' + ({envoye: 'pos', echec: 'neg', doute: 'neg'}[b.etat] || 'att') + '" style="margin-bottom:12px">' + e(b.dit) + '</p>' +
-    '<a class="bt fort large" id="gmail" href="' + e(lienGmail(b)) + '">' + (S.feuille.gmail ? 'Rouvrir dans Gmail' : 'Envoyer avec Gmail') + '</a>' +
-    (navigator.share ? '<button class="bt fin large" id="partager" data-a="partager"' + (pret ? '' : ' disabled') + '>' + (pret ? 'Partager le PDF' : 'Préparation du PDF…') + '</button>' : '') +
-    '<a class="bt fin large" id="ouvrir-pdf" data-a="copierobjet" href="' + e(lienPdf(b)) + '" target="_blank" rel="noopener">Ouvrir le PDF</a><p class="petit"><b>En pièce jointe :</b> « Ouvrir le PDF », puis le bouton Partager de l\'iPad et Gmail. Le nom du client se copie au passage : collez-le dans l\'objet. Rien ne reste sur l\'iPad, donc rien à supprimer.</p>' + papier(b, calculer(b)) +
+    (FICHIERS ? '<button class="bt fort large" id="partager" data-a="partager"' + (pret ? '' : ' disabled') + '>' + (pret ? 'Envoyer le PDF avec Gmail' : 'Préparation du PDF…') + '</button>' :
+      '<button class="bt fort large" id="message" data-a="message">Envoyer avec Gmail</button><p class="petit">La commande est écrite dans le message, avec un lien vers le PDF. Pour l\'objet, collez : le nom du client est déjà copié.</p>' +
+      '<button class="bt fin large" id="safari" data-a="safari">Joindre le PDF, en passant par Safari</button>') +
+    '<a class="bt fin large" id="ouvrir-pdf" href="' + e(lienPdf(b)) + '" target="_blank" rel="noopener">Voir le PDF</a>' + papier(b, calculer(b)) +
     ({echec: 1, doute: 1}[b.etat] ? '<p class="petit">Dans l\'app Ventes, Gérer, Administration, iPad : « Bons de commande » permet de le renvoyer.</p>' : '') +
-    '<div class="duo"><button class="bt fin" data-a="reprendre" data-v="' + e(b.id) + '">Recommander la même chose</button><button class="bt fort" data-a="fermer">Fermer</button></div>', 'large');
+    '<div class="duo"><button class="bt fin" data-a="reprendre" data-v="' + e(b.id) + '">Recommander la même chose</button><button class="bt fort" data-a="fermer">Fermer</button></div>' +
+    (S.paq.oter ? '<button class="plus efface" data-a="oterbon" data-v="' + e(b.id) + '">Supprimer ce bon</button>' : ''), 'large');
+}
+// Seul Safari a le bouton Partager d'iOS qui joint un vrai fichier, et rien ne l'ouvre d'ici : son adresse est copiée, il reste à la coller
+function feuilleSafari() {
+  var b = leBon(S.feuille.id);
+  if (!b) { fermer(); return; }
+  feuille('Joindre le PDF', '<p' + (S.feuille.copie ? ' class="pos">L\'adresse du PDF est copiée.' : '>Touchez l\'adresse ci-dessous, puis « Tout sélectionner » et « Copier ».') + '</p>' +
+    (S.feuille.copie ? '' : '<textarea rows="3" readonly aria-label="Adresse du PDF">' + e(new URL(lienPdf(b), location.href).href) + '</textarea>') +
+    '<ol class="etapes"><li>Appuyez sur le bouton rond de l\'iPad et ouvrez <b>Safari</b>.</li><li>Gardez le doigt sur la barre d\'adresse, puis touchez <b>Coller et ouvrir</b>.</li><li>Touchez <b>Ouvrir le PDF</b>, puis <b>Partager</b> : le carré avec une flèche, en haut à droite.</li><li>Choisissez <b>Gmail</b>. Pour l\'objet, collez : le nom du client est copié à son tour.</li></ol>' +
+    '<div class="duo"><button class="bt fin" data-a="safari">Copier encore</button><button class="bt fort" data-a="fermer">Retour au bon</button></div>');
 }
 // Une ligne de la commande : chaque changement est gardé tout de suite
 var PCTS = [0, 5, 10, 15, 20], OFFRES = ['', '5+1', '4+2', '10+1'];
@@ -1392,7 +1461,7 @@ function feuilleJours() {
     '<div class="duo"><button class="bt fin" data-a="fermer">Fermer</button><button class="bt fort" data-a="poserjours">Enregistrer</button></div>');
 }
 function feuillePromos() { feuille('À anticiper, ' + dateDe(jourVu()).toLowerCase(), '<p class="petit" style="margin-top:0">Promotions faites l\'an dernier, dont la date anniversaire tombe dans moins de 2 semaines.</p>' + promosHtml()); }
-var FEUILLES = {ajout: feuilleAjout, fin: feuilleFin, relire: feuilleRelire, ligne: feuilleLigne, offres: feuilleOffres, bon: feuilleBon, cuvee: feuilleCuvee, jours: feuilleJours, promos: feuillePromos, envois: feuilleEnvois, note: feuilleNote};
+var FEUILLES = {ajout: feuilleAjout, fin: feuilleFin, relire: feuilleRelire, ligne: feuilleLigne, offres: feuilleOffres, bon: feuilleBon, safari: feuilleSafari, cuvee: feuilleCuvee, jours: feuilleJours, promos: feuillePromos, envois: feuilleEnvois, note: feuilleNote};
 Object.assign(FEUILLES, Vt.feuilles);
 // Une fenêtre ouverte depuis une autre y ramène en se fermant
 function ouvre(x) { if (S.feuille) { x.retour = S.feuille; } S.feuille = x; FEUILLES[x.type](); }
@@ -1536,13 +1605,28 @@ var ACTIONS = {
   oter: function () { ligneDe(S.cid, S.feuille.ref, true).q = 0; retour(); },
   pied: function () { var d = brouillonDe(S.cid); d.pied = !d.pied; S.cmd[S.cid] = d; garderReste(); rendre(); },
   relire: function () { ouvre({type: 'relire'}); },
-  bon: function (v) { S.feuille = {type: 'bon', id: v}; feuilleBon(); },
-  copierobjet: function () { copierObjet(); },
+  // Sa ligne est ouverte sur « Supprimer » : la toucher la referme
+  bon: function (v) { if (tire) { fermerLigne(); return; } S.feuille = {type: 'bon', id: v}; feuilleBon(); },
+  message: function () { partagerMessage(leBon(S.feuille.id)); },
+  safari: function () {
+    var id = S.feuille.id, ok = copier(new URL(lienPdf(leBon(id)), location.href).href);
+    if (S.feuille.type === 'safari') { S.feuille.copie = ok; feuilleSafari(); if (ok) { toast('Adresse copiée.'); } } else { ouvre({type: 'safari', id: id, copie: ok}); }
+  },
+  // Le bon part de l'historique ; l'app Ventes le met de côté à la prochaine synchronisation. « Annuler » le remet
+  oterbon: function (v) {
+    var b = leBon(v), o;
+    if (!b) { return; }
+    tire = null;
+    o = saisir(S.cid, 'oterbon', {bon: b.id, num: b.num, apres: b.apres});
+    if (S.feuille) { fermer(); }
+    rendre();
+    toast('Bon ' + b.num + ' supprimé.', o.id);
+  },
   partager: function () {
     if (!pret) { return; }
-    copierObjet();
+    copier(nomClair(leBon(S.feuille.id)));
     navigator.share(pret.quoi).catch(function (x) {
-      if (!x || x.name !== 'AbortError') { toast('L\'iPad refuse le partage direct : touchez « Ouvrir le PDF ».'); }
+      if (!x || x.name !== 'AbortError') { toast('Partage refusé : touchez « Voir le PDF ».'); }
     });
   },
   // v : « gmail », Gmail s'ouvre sur le message prêt ; « main », le bon est seulement enregistré. Le commercial l'envoie lui-même
@@ -1558,10 +1642,10 @@ var ACTIONS = {
     delete S.cmd[S.cid];
     garderReste();
     rendre();
-    S.feuille = {type: 'bon', id: o.id, gmail: v === 'gmail'};
+    S.feuille = {type: 'bon', id: o.id};
     feuilleBon();
     toast('Bon ' + numBon(o) + ' enregistré' + (d ? '.' : ', visite notée.'), o.id);
-    if (v === 'gmail') { location.href = $('#gmail').getAttribute('href'); }
+    if (v === 'gmail' && !FICHIERS) { partagerMessage(leBon(o.id)); }
   },
   // Un bon refusé revient tel quel ; un bon déjà parti, seulement ses quantités, au tarif d'aujourd'hui
   reprendre: function (v) {
