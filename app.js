@@ -9,7 +9,7 @@
 if (window.top !== window.self) { return; }
 
 var API = 'https://api.github.com/repos/', FORMAT = 1;
-var VERSION = 'visites-d78f0a590859';    // écrit par outils/visites_installer.py, comme dans sw.js
+var VERSION = 'visites-af8832f4536c';    // écrit par outils/visites_installer.py, comme dans sw.js
 var ETATS = {ok: 'OK', chg: 'À changer', rup: 'Rupture', rentrer: 'À rentrer'};
 var SUIVANT = {ok: 'chg', chg: 'rup', rup: 'rentrer', rentrer: 'ok'};
 var AVIS = {tourne: 'tourne bien', surveiller: 'à surveiller', progres: 'en progrès', faible: 'ne tourne pas', tot: 'trop tôt pour juger',
@@ -445,23 +445,32 @@ function colonneAn(c, ref) { var n = surUnAn(c, ref); return '<span class="rot a
 function rotationDite(q, dit) { return q != null ? '<b class="' + teinte(q).trim() + '">' + nombre(q, q < 10 && q % 1 ? 1 : 0) + dit + '</b>' : ''; }
 function cleRotation(f) {
   var s = S.paq.seuils;
-  return !s || !f.rayon.some(function (x) { return f.c.rot[cle(x.ref)]; }) ? '' : '<p class="petit cle">Ventes par mois, moyenne des 6 derniers mois : <b class="r-bas">' + s[0] + ' ou moins</b> · <b class="r-moy">' + (s[0] + 1) + ' à ' + (s[1] - 1) + '</b> · <b class="r-haut">' + s[1] + ' ou plus</b></p>';
+  return !s || !f.rayon.some(function (x) { return f.c.rot[cle(x.ref)]; }) ? '' : '<p class="petit cle">Ventes par mois, moyenne des 12 derniers mois : <b class="r-bas">' + s[0] + ' ou moins</b> · <b class="r-moy">' + (s[0] + 1) + ' à ' + (s[1] - 1) + '</b> · <b class="r-haut">' + s[1] + ' ou plus</b></p>';
 }
 // Par quoi remplacer : la liste faite par l'app Ventes pour cette cuvée, moins ce qui est entré en rayon depuis.
-// null : cuvée ajoutée hors ligne, sa liste viendra au prochain échange. « toutes » : le reste du catalogue disponible.
+// null : cuvée ajoutée hors ligne, sa liste viendra au prochain échange. « toutes » (29/12/2026) : la même couleur seulement, la même
+// appellation, puis les autres, puis les autres contenances, du prix le plus proche au plus éloigné (core/remplacer._tri_toutes).
 function libres(f, x) {
   var pris = {};
   f.c.chez.forEach(function (r) { pris[r] = 1; });
   f.rayon.forEach(function (r) { pris[cle(r.ref)] = 1; if (r.par && r.ref !== x.ref) { pris[cle(r.par)] = 1; } });
   return function (r) { var v = cuvee(r); return !v[7] && v[6] && !pris[cle(r)]; };
 }
+var TEINTES = {'Rouge': 'les rouges', 'Rosé': 'les rosés', 'Blanc': 'les blancs', 'Pétillant': 'les pétillants'};
 function remplacantes(f, x, toutes) {
   var c = f.c, i = c.rempl.i[cle(x.ref)], libre = libres(f, x);
   if (!toutes) { return i === undefined ? null : c.rempl.l[i].filter(libre); }
-  return Object.keys(S.paq.cuvees).filter(libre).sort(function (a, b) {
-    return (prix(c, a) ? 0 : 1) - (prix(c, b) ? 0 : 1) || S.paq.cuvees[a][6] - S.paq.cuvees[b][6];
+  var g = teinteVin(x.ref);
+  return Object.keys(S.paq.cuvees).filter(function (r) { return libre(r) && (!g || teinteVin(r) === g); }).sort(function (a, b) {
+    return place(a, x.ref) - place(b, x.ref) || loin(c, a, x.ref) - loin(c, b, x.ref) || S.paq.cuvees[a][6] - S.paq.cuvees[b][6];
   });
 }
+// Sa couleur, vide si elle n'est pas choisie ou « Autre »
+function teinteVin(ref) { var g = cuvee(ref)[2]; return g === 'Autre' ? '' : g || ''; }
+// La clé de son appellation ; données d'avant le 29/12/2026 : son nom, sauf « AOP » tout court, qui n'en dit pas assez
+function appellation(ref) { var v = cuvee(ref); return v[11] !== undefined ? v[11] : / /.test(v[3] || '') ? v[3] : ''; }
+function place(ref, autre) { var a = appellation(autre); return cuvee(ref)[10] !== cuvee(autre)[10] ? 2 : a && appellation(ref) === a ? 0 : 1; }
+function loin(c, ref, autre) { var a = vaut(c, ref), b = vaut(c, autre); return a && b ? Math.round(Math.abs(a - b) * 100) : 1e9; }
 // Faut-il la remplacer, et par quoi : le verdict de l'app Ventes (compte_rendu.verdicts), ou la remplaçante déjà choisie dans « Rayon »
 function conseil(f, x) {
   if (!x) { return null; }
@@ -1207,9 +1216,11 @@ function feuilleCuvee() {
   if (x.etat === 'chg' && x.par) {
     h += '<h3>Remplaçante choisie</h3><div class="ct"><div><b>' + nom(x.par) + '</b><small>' + e(compare(f.c, x.par, x.ref)) + '</small></div><button class="bt fort" data-a="echange" data-v="' + e(x.par) + '">Échange fait</button></div>';
   }
-  h += creationHtml(f, x) + '<h3>Remplacer par' + (S.feuille.toutes ? ' (toutes les cuvées)' : '') + '</h3>' + ((l || []).slice(0, S.feuille.toutes ? 60 : 8).filter(function (r) { return cle(r) !== cle(x.par); }).map(function (r) {
-    var w = cuvee(r);
-    return '<div class="ct"><div><b>' + nom(r) + '</b><small>' + e([w[4], w[3], compare(f.c, r, x.ref)].filter(Boolean).join(' · ')) + '</small></div>' +
+  var tout = S.feuille.toutes, g = teinteVin(x.ref), groupe = -1;
+  h += creationHtml(f, x) + '<h3>Remplacer par' + (tout ? g ? ' : ' + (TEINTES[g] || g) + ', du prix le plus proche au plus éloigné' : ' (couleur pas choisie : toutes les cuvées)' : '') + '</h3>' + ((l || []).slice(0, tout ? 999 : 8).filter(function (r) { return cle(r) !== cle(x.par); }).map(function (r) {
+    var w = cuvee(r), n = tout ? place(r, x.ref) : -1, t = '';
+    if (n !== groupe) { t = '<p class="petit cle">' + (!n ? 'Même appellation' + (/ /.test(v[3]) ? ' : ' + e(v[3]) : '') : (groupe < 0 && appellation(x.ref) ? 'Rien d\'autre dans son appellation. ' : '') + (n === 1 ? 'Autres appellations' : 'Autre contenance')) + '</p>'; groupe = n; }
+    return t + '<div class="ct"><div><b>' + nom(r) + '</b><small>' + e([w[4], w[3], compare(f.c, r, x.ref)].filter(Boolean).join(' · ')) + '</small></div>' +
       '<button class="bt fin" data-a="par" data-v="' + e(r) + '" aria-label="Choisir ' + e(w[0]) + '">Choisir</button></div>';
   }).join('') || '<p class="rien">' + (l ? 'L\'app Ventes n\'a pas d\'autre cuvée à proposer.' : 'Cuvée ajoutée sans réseau : les plus proches arriveront au prochain échange.') + '</p>');
   h += '<div class="duo"><button class="bt fin" data-a="toutes">' + (S.feuille.toutes ? 'Les plus proches' : 'Voir toutes les cuvées') + '</button><button class="bt fin neg" data-a="retirer">Retirer du rayon</button></div>';
