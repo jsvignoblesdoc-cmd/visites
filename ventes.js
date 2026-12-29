@@ -40,10 +40,13 @@ function poser(d) {
   D = d = d && d.finis.length ? d : null;
   X = {i: {}, fini: {}, ouvert: {}, part: [], ci: {}, ki: {}, dernier: [], fin: [], ans: []};
   if (!d) { return; }
+  // Le client compté à part n'est nommé que dans les données : ce code est public. Son nom y est écrit sous une clé du même nom
+  X.cle = Object.keys(d).filter(function (k) { return d[k] === k.toUpperCase(); })[0];
+  X.nom = d[X.cle] || '';
   d.mois.forEach(function (m, i) { X.i[m] = i; });
   d.finis.forEach(function (i) { X.fini[i] = 1; });
   d.ouverts.forEach(function (i) { X.ouvert[i] = 1; });
-  d.clients.forEach(function (c, i) { X.ci[c[0]] = i; X.part.push(c[1].toUpperCase().indexOf(d.part) >= 0); });
+  d.clients.forEach(function (c, i) { X.ci[c[0]] = i; X.part.push(!!X.nom && c[1].toUpperCase().indexOf(X.nom) >= 0); });
   d.cuvees.forEach(function (c, i) { X.ki[c.k] = i; });
   // Le dernier mois où chaque client a des ventes : tous les mois, puis les mois finis seulement
   function plusTard(l, c, m) { if (l[c] === undefined || l[c] < m) { l[c] = m; } }
@@ -372,8 +375,8 @@ function reglages(l) {
     if (x === 'periode') { h += '<button class="rg" data-a="v-ouvrir" data-v="periode">' + dit + ' ▾</button>'; }
     if (x === 'an') { h += X.ans.map(function (a) { return ch('v-an', a, a, a === V.an); }).join(''); }
     if (x === 'reps') { h += '<button class="rg" data-a="v-ouvrir" data-v="equipe">' + (V.reps.length ? e(V.reps.length < 3 ? V.reps.map(nomRep).join(', ') : V.reps.length + ' représentants') : 'Toute l\'équipe') + ' ▾</button>'; }
-    if (x === 'sans') { h += ch('v-sans', '', 'Sans ' + e(D.part), V.sans); }
-    if (x === 'sansc') { h += ch('v-sansc', '', 'Sans ' + e(D.part), V.sansc); }
+    if (x === 'sans') { h += ch('v-sans', '', 'Sans ' + e(X.nom), V.sans); }
+    if (x === 'sansc') { h += ch('v-sansc', '', 'Sans ' + e(X.nom), V.sansc); }
   });
   return '<div class="puces serre rgs">' + h + '</div>';
 }
@@ -407,7 +410,7 @@ var ECRANS = {
     h += '<p class="ph">' + t + '</p>' + (vol !== undefined ? '<p class="petit">Effet volume <span class="' + (vol >= 0 ? 'pos' : 'neg') + '">' + sge(vol) + '</span> · effet prix <span class="' + (prix >= 0 ? 'pos' : 'neg') + '">' + sge(prix) + '</span></p>' : '');
     h += chiffres([['CA ' + per, eur(n.ca), p.ca ? delta(n.ca, p.ca) + ' vs ' + o.av : ''], c && [maj(ML[c.m]) + ' en cours', eur(c.ca), c.dates + ' · ' + nb(c.q) + ' bt', 'encours'], ['Bouteilles', nb(n.q), p.q ? delta(n.q, p.q) + ' vs ' + o.av : ''],
       ['Clients actifs', nb(n.nb), p.nb ? delta(n.nb, p.nb) + ' ' + p.nb + ' en ' + o.av : ''], ['Prix moyen', eur(n.pu, 2), p.pu ? delta(n.pu, p.pu) + ' ' + eur(p.pu, 2) + ' en ' + o.av : '']]);
-    h += '<p class="petit">' + (o.mp.length ? 'Comparé à ' + periode(o.mp, o.av, MC).toLowerCase() : 'Pas de ventes ' + o.av + ' pour comparer') + ' · ' + e(D.part) + ' ' + (V.sans ? 'retiré' : 'compris') + ' · CA facturé' + (c ? ' · en orange, le mois en cours, compté à part' : '') + '</p>';
+    h += '<p class="petit">' + (o.mp.length ? 'Comparé à ' + periode(o.mp, o.av, MC).toLowerCase() : 'Pas de ventes ' + o.av + ' pour comparer') + ' · ' + e(X.nom) + ' ' + (V.sans ? 'retiré' : 'compris') + ' · CA facturé' + (c ? ' · en orange, le mois en cours, compté à part' : '') + '</p>';
     t = V.tout ? o.faire : o.faire.slice(0, 6);
     h += titre('À traiter') + (t.map(function (x) {
       var b = typeof x[4] === 'number' ? (x[4] ? ['client', x[4], 'Fiche'] : null) : ['v-ecran', x[4], 'Voir'];
@@ -500,7 +503,7 @@ var ECRANS = {
     h = reglages(['an', 'sansc']) + puces(D.gammes.map(function (x, i) { return ch('v-coul', i, e(x) + T.point(x), V.coul.indexOf(i) >= 0); })) + (X.ans.filter(function (y) { return y < o.an; }).length > 1 ? puces([['n1', 'vs ' + (o.an - 1)], ['n2', 'vs ' + (o.an - 2)], ['all', 'Toutes les années']].map(function (y) { return ch('v-cmp', y[0], y[1], V.cmp === y[0]); })) : '');
     if (!o.der) { return h + '<p class="rien">Aucune donnée pour ' + o.an + '.</p>'; }
     h += chiffres([['Bouteilles', nb(o.q), o.n1 && o.q1 ? delta(o.q, o.q1) + ' vs ' + o.av : ''], ['CA remisé', eur(o.ca), o.n1 && o.ca1 ? delta(o.ca, o.ca1) + ' vs ' + o.av : ''], ['Cuvées vendues', nb(o.nb), 'Jan → ' + MC[o.der - 1].toLowerCase() + ' ' + o.an], c && [maj(ML[c.m]) + ' en cours', nb(c.q) + ' bt', eur(c.ca) + ' · ' + c.dates, 'encours']]);
-    if (c) { h += '<p class="petit">En orange, le mois en cours, compté à part : ' + pl(D.semaine.nb, 'import', 'imports') + ' de la semaine, ' + e(D.part) + ' ' + (V.sansc && D.semaine.part ? 'retiré' : 'compris') + (D.semaine.manque ? '<span class="att">' + e(D.semaine.manque) + '</span>' : '') + '.</p>'; }
+    if (c) { h += '<p class="petit">En orange, le mois en cours, compté à part : ' + pl(D.semaine.nb, 'import', 'imports') + ' de la semaine, ' + e(X.nom) + ' ' + (V.sansc && D.semaine[X.cle] ? 'retiré' : 'compris') + (D.semaine.manque ? '<span class="att">' + e(D.semaine.manque) + '</span>' : '') + '.</p>'; }
     h += titre('Mois par mois') + puces([['q', 'Bouteilles'], ['ca', 'CA']].map(function (x) { return ch('v-metc', x[0], x[1], k === x[0]); }));
     ans = V.cmp === 'all' ? Object.keys(o.mois).sort() : [o.av, o.an];
     h += graphe(ans.map(function (y) {
@@ -640,7 +643,7 @@ var PRODUIT = {
   ventes: function (i, o) {
     var k = V.metc, fv = k === 'q' ? nb : eur, ans = Object.keys(o.ans).sort(), s = D.semaine, c = o.cours;
     if (!ans.length) { return '<p class="rien">Aucune vente de cette cuvée dans les relevés importés.</p>'; }
-    return puces([['q', 'Bouteilles'], ['ca', 'CA']].map(function (x) { return ch('v-metc', x[0], x[1], k === x[0]); }).concat([ch('v-sansc', '', 'Sans ' + e(D.part), V.sansc)])) + graphe(ans.slice(-4).map(function (y) {
+    return puces([['q', 'Bouteilles'], ['ca', 'CA']].map(function (x) { return ch('v-metc', x[0], x[1], k === x[0]); }).concat([ch('v-sansc', '', 'Sans ' + e(X.nom), V.sansc)])) + graphe(ans.slice(-4).map(function (y) {
       return {n: y, c: ANNEES[(ans.length - 1 - ans.indexOf(y)) % 5], v: o.ans[y][k]};
     }), {x: MC, f: fv, ref: 0, cours: c && c[k] && s.m.slice(0, 4) === ans[ans.length - 1] ? [{i: s.m.slice(5) - 1, v: c[k]}] : [], dit: 'Ventes de la cuvée par mois et par année'}) +
       tableau(['Année', 'Bouteilles', 'CA'], ans.slice().reverse().map(function (y) { return [y, nb(somme(o.ans[y].q)), eur(somme(o.ans[y].ca))]; }));
