@@ -65,6 +65,7 @@ function composer(d) {
   [d.v, d.k ? 'Code client : ' + d.k : ''].filter(Boolean).forEach(function (t) { ecrit(t, G, y + h1 + 9, 9); h1 += 12; });
   ecrit('Bon de commande', dr, y + 13, 13, {g: 1, d: 1});
   ['N° ' + d.n, d.j + (d.r ? ' · ' + d.r : '')].forEach(function (t) { ecrit(t, dr, y + h2 + 9, 9, {d: 1}); h2 += 12; });
+  (d.x || []).forEach(function (t, i) { ecrit(t, dr, y + h2 + 9, 9, {g: i ? 0 : 1, d: 1}); h2 += 12; });
   if (d.i) {
     ecrit(d.i, dr, y + h2 + 9, 9, {g: 1, d: 1});
     ecrit('Livraison souhaitée : ', dr - large(d.i, 9, 1), y + h2 + 9, 9, {d: 1});
@@ -73,7 +74,7 @@ function composer(d) {
   y += Math.max(h1, h2) + 7 * MM;
   entete();
   d.l.forEach(function (l) {
-    rangee([bloc(l[0], 0), bloc(l[9] || '', 1), bloc(l[1], 2, 1), bloc(l[2] || '-', 3), bloc(l[3], 4).concat(l[8] ? [['LIVRER EN BOX', 1]] : []), bloc(l[4], 5), bloc(l[5] || '-', 6), bloc(l[7], 7)]);
+    rangee([bloc(l[0], 0), bloc(l[9] || '', 1), bloc(l[1], 2, 1).concat(l[10] && l[10].length ? bloc(l[10][0], 2, 1).concat(bloc(l[10][1], 2)) : []), bloc(l[2] || '-', 3), bloc(l[3], 4).concat(l[8] ? [['LIVRER EN BOX', 1]] : []), bloc(l[4], 5), bloc(l[5] || '-', 6), bloc(l[7], 7)]);
   });
   y += 5 * MM;
   // À gauche les cartons et les cubis à livrer, à droite les montants. Un lien d'avant le 29/12/2026 n'a pas ces nombres
@@ -121,8 +122,8 @@ function feuillets(d) {
   return composer(d).map(function (q) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 36 595.28 786" font-family="Helvetica, Arial, sans-serif" fill="#000">' + q.map(enSvg).join('') + '</svg>'; });
 }
 
-function pdf(d) {
-  // Le fichier lui-même : les objets, puis leur place à l'octet près
+// Le fichier lui-même : les objets, puis leur place à l'octet près
+function morceaux(d) {
   var pages = composer(d), octets = [], n = 0, place = [];
   function met(x) { var o = x; if (typeof x === 'string') { o = new Uint8Array(x.length); for (var i = 0; i < x.length; i++) { o[i] = x.charCodeAt(i) & 255; } } octets.push(o); n += o.length; }
   function objet(k, x) { place[k] = n; met(k + ' 0 obj\n' + x + '\nendobj\n'); }
@@ -142,8 +143,16 @@ function pdf(d) {
   var x = n, total = 6 + 2 * pages.length;
   met('xref\n0 ' + total + '\n0000000000 65535 f \n' + place.slice(1).map(function (k) { return ('000000000' + k).slice(-10) + ' 00000 n \n'; }).join(''));
   met('trailer\n<< /Size ' + total + ' /Root 1 0 R /Info 5 0 R >>\nstartxref\n' + x + '\n%%EOF\n');
-  return new Blob(octets, {type: 'application/pdf'});
+  return octets;
+}
+function pdf(d) { return new Blob(morceaux(d), {type: 'application/pdf'}); }
+// Le même fichier en texte, pour « Raccourcis »
+function base64(d) {
+  return btoa(morceaux(d).map(function (o) {
+    for (var t = '', i = 0; i < o.length; i += 8192) { t += String.fromCharCode.apply(null, o.subarray(i, i + 8192)); }
+    return t;
+  }).join(''));
 }
 
-window.BonPdf = {faire: function (d) { return new Promise(function (ok) { ok(pdf(d)); }); }, feuillets: feuillets};
+window.BonPdf = {faire: function (d) { return new Promise(function (ok) { ok(pdf(d)); }); }, feuillets: feuillets, base64: base64};
 })();

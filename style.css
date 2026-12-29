@@ -256,7 +256,7 @@ a.bt.fort { color: #fff; }
 .tire.va .sup, .tire.ouverte .sup { visibility: visible; transition: none; }
 .tire.va .note.bon { transition: none; } .tire.ouverte .note.bon { -webkit-transform: translateX(-124px); transform: translateX(-124px); }
 .plus.efface { margin-top: 10px; color: var(--mauvais); }
-#safari { margin-top: 14px; } #ouvrir-pdf { margin-bottom: 16px; }
+#safari { margin-top: 14px; } .duo #safari { margin-top: 0; } .duo + .papier { margin-top: 14px; } #ouvrir-pdf { margin-bottom: 16px; }
 .etapes { margin: 14px 0 4px; padding-left: 24px; line-height: 1.5; } .etapes li { margin-bottom: 10px; }
 .barre p { flex: 1; color: var(--texte-2); font-size: 15px; }
 .barre .bt.large { margin: 0; }

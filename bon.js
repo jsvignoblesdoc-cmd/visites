@@ -46,7 +46,7 @@ function depart() {
     if (SAFARI) {
       $('#attend').hidden = false;
       setTimeout(montrer, 20000);
-      a.onclick = function () { copier(d.f.replace(/^Commande /, '').replace(/ \d\d-\d\d-\d{4}\.pdf$/, '')); };
+      a.onclick = function () { copier(d.f.replace(/\.pdf$/, '').replace(/(\d\d)-(\d\d)-(\d{4})$/, '$1/$2/$3')); };
     }
     function montrer() { a.hidden = false; $('#attend').hidden = true; }
     $('#dit').textContent = d.c + ', ' + d.t[d.t.length - 1][1] + ' HT.';
