@@ -1,6 +1,6 @@
 /* App « Visites » : le style sombre de l'app Ventes, pour un iPad mini sous iOS 12.
    Safari 12 ne connaît ni l'espacement « gap » des boîtes flex, ni « inset », ni « aspect-ratio » : marges et grilles seulement. */
-:root {
+:root, .vc {
   --fond: #140d10; --panneau: #1a1115; --champ: #1f1519; --carte: #211820; --carte-2: #2a1f26;
   --texte: #f4ede4; --texte-2: rgba(244,237,228,.74); --texte-3: rgba(244,237,228,.58);
   --trait: rgba(240,214,190,.15); --trait-2: rgba(240,214,190,.08);
@@ -10,7 +10,7 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { height: 100%; margin: 0; overflow: hidden; background: var(--fond); color: var(--texte); }
-body { overflow-wrap: break-word; word-wrap: break-word; font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; font-variant-numeric: tabular-nums;
+body, .vc { overflow-wrap: break-word; word-wrap: break-word; color: var(--texte); font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; font-variant-numeric: tabular-nums;
   -webkit-text-size-adjust: 100%; }
 button, input, textarea, select { font: inherit; color: inherit; margin: 0; border-radius: 10px; -webkit-appearance: none; appearance: none; }
 button { background: none; border: 0; padding: 0; text-align: inherit; cursor: pointer; touch-action: manipulation;
@@ -196,6 +196,8 @@ a.bt.fort { color: #fff; }
   transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out), visibility 200ms; }
 #toast.on { opacity: 1; visibility: visible; -webkit-transform: translate(-50%, 0); transform: translate(-50%, 0); transition-duration: 240ms; }
 #toast span { padding-right: 10px; }
+/* Il passe au-dessus des boutons du bas : seul « Annuler » se touche, le reste laisse passer le doigt */
+#toast { pointer-events: none; } #toast.on button { pointer-events: auto; }
 #toast button { flex: none; min-height: 44px; padding: 8px 14px; font-weight: 600; color: var(--accent-fort); }
 .accueil { margin: auto; width: 100%; max-width: 440px; padding: 24px; }
 .accueil h1 { font-size: 27px; margin-bottom: 8px; }
@@ -256,7 +258,7 @@ a.bt.fort { color: #fff; }
 .tire.va .sup, .tire.ouverte .sup { visibility: visible; transition: none; }
 .tire.va .note.bon { transition: none; } .tire.ouverte .note.bon { -webkit-transform: translateX(-124px); transform: translateX(-124px); }
 .plus.efface { margin-top: 10px; color: var(--mauvais); }
-#safari { margin-top: 14px; } .duo #safari { margin-top: 0; } .duo + .papier { margin-top: 14px; } #ouvrir-pdf { margin-bottom: 16px; }
+.duo + .papier, .bt + .papier { margin-top: 14px; } #ouvrir-pdf { margin-bottom: 16px; }
 .etapes { margin: 14px 0 4px; padding-left: 24px; line-height: 1.5; } .etapes li { margin-bottom: 10px; }
 .barre p { flex: 1; color: var(--texte-2); font-size: 15px; }
 .barre .bt.large { margin: 0; }
@@ -361,8 +363,8 @@ select:focus { outline: 0; border-color: var(--accent-clair); }
 #apercu header { flex: none; display: flex; align-items: center; padding: 10px 12px; background: var(--panneau); border-bottom: 1px solid var(--trait); }
 #apercu h1 { flex: 1; min-width: 0; margin: 0 12px; font-size: 16px; font-weight: 600; line-height: 1.25; text-align: center; outline: none; } #apercu header .bt + .bt { margin-left: 8px; }
 .ap-corps { flex: 1; min-height: 0; padding: 14px 14px 30px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-.ap-aide { display: flex; align-items: center; max-width: 740px; margin: 0 auto 12px; line-height: 1.4; color: #f4ede4; } .ap-aide p { flex: 1; min-width: 0; margin: 0; } .ap-aide button { flex: none; min-height: 44px; margin-left: 14px; padding: 0 4px; text-decoration: underline; }
-@media (max-width: 600px) { #apercu h1 { font-size: 13px; margin: 0 8px; } #apercu header .bt { padding: 10px 12px; } .ap-aide { font-size: 14px; } .ap-aide button { max-width: 84px; white-space: normal; } }
+.ap-aide { display: flex; align-items: center; max-width: 740px; margin: 0 auto 12px; line-height: 1.4; color: #f4ede4; } .ap-aide p { flex: 1; min-width: 0; margin: 0; } .ap-aide button, .ap-aide .lien { flex: none; min-height: 44px; margin-left: 14px; padding: 0 4px; text-decoration: underline; } .ap-aide .lien { padding-top: 11px; color: inherit; }
+@media (max-width: 600px) { #apercu h1 { font-size: 13px; margin: 0 8px; } #apercu header .bt { padding: 10px 12px; } .ap-aide { font-size: 14px; } .ap-aide button, .ap-aide .lien { max-width: 104px; white-space: normal; } }
 .ap-page { max-width: 740px; margin: 0 auto 14px; padding: 3% 0; background: #fff; } .ap-page svg { display: block; width: 100%; height: auto; }
 @page { size: A4; margin: 8mm 0; }
 @media print {

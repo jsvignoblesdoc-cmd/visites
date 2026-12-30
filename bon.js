@@ -5,7 +5,10 @@
 'use strict';
 var $ = function (s) { return document.querySelector(s); };
 // Ailleurs (l'ordinateur qui reçoit le lien par mail), le PDF s'enregistre tout seul sous son nom : ni aide ni app à garder
-var IOS = /iP(hone|ad|od)/.test(navigator.userAgent), SAFARI = IOS && !navigator.standalone;
+var IOS = /iP(hone|ad|od)/.test(navigator.userAgent),
+  // Chrome, Firefox et l'app Google n'ont ni ce bouton ni de quoi servir le PDF sous son nom : la page renvoie à Safari (30/12/2026)
+  AUTRE = IOS && !navigator.standalone && (/CriOS|FxiOS|EdgiOS|OPT\/|OPiOS|GSA|DuckDuckGo/.test(navigator.userAgent) || !('serviceWorker' in navigator)),
+  SAFARI = IOS && !navigator.standalone && !AUTRE;
 function copier(texte, garde) {
   var t = $('#adresse'), ok = false;
   t.hidden = false;
@@ -42,7 +45,9 @@ function depart() {
     a.href = URL.createObjectURL(blob);
     a.download = d.f;
     // Dans Safari, le bouton attend la vraie adresse du PDF : sinon la pièce jointe s'appellerait « Inconnu »
-    a.hidden = SAFARI;
+    a.hidden = SAFARI || AUTRE;
+    $('#revient').hidden = AUTRE;
+    $('#pourquoi').textContent = AUTRE ? 'Ce navigateur ne sait pas joindre le PDF sur cet iPad. Copiez l\'adresse, puis ouvrez-la dans Safari.' : 'Pour le joindre à un mail, copiez l\'adresse et ouvrez-la dans Safari : le bouton Partager n\'existe que là.';
     if (SAFARI) {
       $('#attend').hidden = false;
       setTimeout(montrer, 20000);
@@ -57,9 +62,10 @@ function depart() {
     if (fichier && navigator.canShare && navigator.canShare({files: [fichier]})) {
       $('#partager').hidden = false;
       $('#partager').onclick = function () { navigator.share({files: [fichier]}).catch(function () {}); };
-      $('#aide').hidden = $('#aide-safari').hidden = true;
+      a.hidden = false;
+      $('#attend').hidden = $('#aide').hidden = $('#aide-safari').hidden = true;
     }
-    if (IOS) { ranger(blob, d.f, function (u) { a.href = u; a.setAttribute('data-pret', '1'); montrer(); }); }
+    if (IOS && !AUTRE) { ranger(blob, d.f, function (u) { a.href = u; a.setAttribute('data-pret', '1'); montrer(); }); }
   });
 }
 $('#copier').onclick = function () {

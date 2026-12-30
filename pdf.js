@@ -146,13 +146,5 @@ function morceaux(d) {
   return octets;
 }
 function pdf(d) { return new Blob(morceaux(d), {type: 'application/pdf'}); }
-// Le même fichier en texte, pour « Raccourcis »
-function base64(d) {
-  return btoa(morceaux(d).map(function (o) {
-    for (var t = '', i = 0; i < o.length; i += 8192) { t += String.fromCharCode.apply(null, o.subarray(i, i + 8192)); }
-    return t;
-  }).join(''));
-}
-
-window.BonPdf = {faire: function (d) { return new Promise(function (ok) { ok(pdf(d)); }); }, feuillets: feuillets, base64: base64};
+window.BonPdf = {faire: function (d) { return new Promise(function (ok) { ok(pdf(d)); }); }, feuillets: feuillets};
 })();
