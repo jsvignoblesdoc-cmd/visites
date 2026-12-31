@@ -16,7 +16,7 @@ if (!HOTE && window.top !== window.self) { return null; }
 var DOC = HOTE ? HOTE.racine : document;
 
 var API = 'https://api.github.com/repos/', FORMAT = 1;
-var VERSION = 'visites-b6a2f4cd08f3';    // écrit par outils/visites_installer.py, comme dans sw.js
+var VERSION = 'visites-379fb8b79ab1';    // écrit par outils/visites_installer.py, comme dans sw.js
 var ETATS = {ok: 'OK', chg: 'À changer', rup: 'Rupture', rentrer: 'À rentrer'};
 var SUIVANT = {ok: 'chg', chg: 'rup', rup: 'rentrer', rentrer: 'ok'};
 var AVIS = {tourne: 'tourne bien', surveiller: 'à surveiller', progres: 'en progrès', faible: 'ne tourne pas', tot: 'trop tôt pour juger',
@@ -34,7 +34,7 @@ var Vt = HOTE ? HOTE.ventes : window.Ventes;
 // j : jour de visite montré (0 = aujourd'hui) ; cmd : commandes en cours de saisie, par client ; mails : dernière adresse d'envoi
 var S = {paq: null, ops: [], tour: [], cle: null, etag: '', vue: 'jour', j: 0, cid: null, onglet: 'essentiel', q: '', qt: '', coul: '', rep: '',
   ray: '', f: '', pli: '', tout: false, prio: false, sansjour: false, ranger: false, cmd: {}, mails: '', pannes: [], hui: '',
-  mode: 'visites', etagv: '', ventes: '', visite: null, reseau: '', dernier: '', ecart: 0, depuis: 0, mesure: false, garde: false, feuille: null, brouillon: {}};
+  mode: 'visites', laisse: {}, etagv: '', ventes: '', visite: null, reseau: '', dernier: '', ecart: 0, depuis: 0, mesure: false, garde: false, feuille: null, brouillon: {}};
 var parId = {}, memo = {};
 
 // ── Petits outils ──
@@ -809,6 +809,7 @@ function ligne(c, detail) {
 // Le menu de l'app en ligne (core/nav.py), en parties depuis le 29/12/2026 : mêmes noms, même ordre, sans ce qui ne se fait que là-bas
 // (Catalogue clients, Stock entrepôt, Commande stock, Administration). Les tarifs, rangés là-bas dans « Catalogue cuvées », ont ici leur entrée. Déplié à côté des écrans de ventes, étroit à côté des visites et quand l'iPad est debout.
 var ICONES = {
+  commande: '<path d="M6 3.8h12v16.6l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5-2 1.5zM9 8.4h6M9 12.2h6"/>',
   visites: '<rect x="4" y="5.5" width="16" height="14.5" rx="2.2"/><path d="M4 10.5h16M8.5 3.5v4M15.5 3.5v4M8.5 15l2.3 2.2 4.4-4.2"/>',
   montrer: '<path d="M7 3.8h2.6v4.4c0 1.5 1.7 2 1.7 4.4V19a1.2 1.2 0 0 1-1.2 1.2H6.5A1.2 1.2 0 0 1 5.3 19v-6.4c0-2.4 1.7-2.9 1.7-4.4zM5.3 13.5h6M14.8 8.5h5.4M14.8 12.5h5.4M14.8 16.5h3.6"/>',
   accueil: '<path d="M4 11.2 12 4.8l8 6.4M6 9.8V19h4.2v-5h3.6v5H18V9.8"/>',
@@ -823,15 +824,16 @@ var ICONES = {
 };
 // [clé, nom, nom court quand le menu est étroit]
 var MENU = [['Dashboard et analyse', [['accueil', 'Accueil', 'Accueil'], ['perf', 'Performances', 'Perf.'], ['tendance', 'Analyse tendance', 'Tendance']]],
-  ['Commercial', [['clients', 'Clients', 'Clients'], ['visites', 'Visites clients', 'Visites'], ['accords', 'Accords et objectifs', 'Accords'], ['produits', 'Catalogue cuvées', 'Catalogue'],
+  ['Commercial', [['clients', 'Clients', 'Clients'], ['commande', 'Commande client', 'Commande'], ['visites', 'Visites clients', 'Visites'], ['accords', 'Accords et objectifs', 'Accords'], ['produits', 'Catalogue cuvées', 'Catalogue'],
     ['tarifs', 'Tarifs par enseigne', 'Tarifs'], ['montrer', 'Catalogue 2027', 'Vins 2027']]],
   ['Stock et bouteilles', [['cuvees', 'Ventes de bouteilles', 'Bouteilles']]]];
 var etroit = window.matchMedia('(max-width: 900px)');
 function icone(k) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONES[k] + '</svg>'; }
 function replie() { return S.mode !== 'ventes' || etroit.matches; }
 function menu() {
-  var ici = S.mode !== 'ventes' ? 'visites' : S.cid ? 'clients' : Vt.V.k ? 'produits' : Vt.V.e, large = S.menu && replie();
+  var ici = S.mode !== 'ventes' ? S.mode : S.cid ? 'clients' : Vt.V.k ? 'produits' : Vt.V.e, large = S.menu && replie();
   var perdus = S.paq.clients.filter(function (c) { return c.sit === 'Perdu'; }).length;
+  var cours = commencees().length;
   var rfa = (S.paq.faire || []).map(function (x) { return /^RFA \d+ à confirmer pour (\d+)/.exec(x[2]); }).filter(Boolean)[0];
   function compte(n, dit, c) { return '<em class="' + c + '" aria-label="' + dit + '">' + n + '</em>'; }
   return '<nav class="nav' + (large ? ' large' : replie() ? ' mince' : '') + '" aria-label="Menu"><button class="nav-m" data-a="menu" aria-expanded="' + !!large + '">' + icone('menu') + '<span>Menu</span></button>' +
@@ -839,15 +841,15 @@ function menu() {
     MENU.map(function (g) {
       return '<h2>' + g[0] + '</h2>' + g[1].map(function (x) {
         var n = x[0] === 'clients' && perdus ? compte(perdus, pl(perdus, 'client perdu', 'clients perdus'), '') : x[0] === 'accords' && rfa ? compte(rfa[1], rfa[1] + ' RFA à confirmer', 'or') :
-          x[0] === 'visites' && S.visite ? compte('en cours', 'visite en cours', 'cours') : '';
-        return '<button data-a="' + (x[0] === 'visites' ? 'mode' : x[0] === 'montrer' ? 'montrer' : 'v-ecran') + '" data-v="' + x[0] + '"' + (x[0] === ici ? ' class="on" aria-current="page"' : '') + '>' + icone(x[0]) + '<span class="n">' + x[1] + '</span><span class="c">' + x[2] + '</span>' + n + '</button>';
+          x[0] === 'commande' && cours ? compte(cours, pl(cours, 'commande en cours', 'commandes en cours'), 'or') : x[0] === 'visites' && S.visite ? compte('en cours', 'visite en cours', 'cours') : '';
+        return '<button data-a="' + (/^(visites|commande)$/.test(x[0]) ? 'mode' : x[0] === 'montrer' ? 'montrer' : 'v-ecran') + '" data-v="' + x[0] + '"' + (x[0] === ici ? ' class="on" aria-current="page"' : '') + '>' + icone(x[0]) + '<span class="n">' + x[1] + '</span><span class="c">' + x[2] + '</span>' + n + '</button>';
       }).join('');
     }).join('') + '</div>' + (maj.prete ? '<button class="maj" data-a="maj"><b>Nouvelle version</b><span> · toucher pour l\'installer</span></button>' : '') + (S.mode === 'ventes' ? '<button class="etat" data-a="envois" id="etat"></button>' : '') + '</nav>' + (large ? '<button class="voile" data-a="menu" aria-label="Fermer le menu"></button>' : '');
 }
-// Avant de changer d'écran : la fiche laissée côté visites se retrouve en y revenant
+// Avant de changer d'écran : la fiche laissée dans « Visites » ou « Commande client » se retrouve en y revenant
 function quitter() {
-  var p = Vt.V.pile[0];
-  if (p ? p.mode !== 'ventes' : S.mode !== 'ventes') { S.laisse = p ? [p.cid, p.onglet] : [S.cid, S.onglet]; }
+  var p = Vt.V.pile[0], m = p ? p.mode : S.mode;
+  if (m !== 'ventes') { S.laisse[m] = p ? [p.cid, p.onglet] : [S.cid, S.onglet]; }
   Object.assign(Vt.V, {pile: [], k: ''});
   Object.assign(S, {menu: false, cid: null, ranger: false});
 }
@@ -865,15 +867,34 @@ function depiler() {
 function volet() {
   return '<div class="tete"><button class="rep" data-a="reps"><small>Clients de</small><b>' + e(S.rep || 'Toute l\'équipe') + '</b><i aria-hidden="true">▾</i></button>' +
     '<input id="q" type="search" aria-label="Chercher un client" placeholder="Chercher un client" autocomplete="off" autocorrect="off" value="' + e(S.q) + '">' +
+    (S.mode === 'commande' ? '</div><div class="defile" id="liste">' + listeHtml() + '</div><button class="etat" data-a="envois" id="etat"></button>' :
     '<div class="onglets" role="tablist" aria-label="Clients à montrer">' + [['jour', 'Par jour'], ['tous', 'Tous']].map(function (x) {
       return onglet('vue', x[0], x[1], S.vue === x[0], 'liste');
-    }).join('') + '</div></div><div class="defile" id="liste" role="tabpanel" aria-labelledby="o-' + S.vue + '">' + listeHtml() + '</div><button class="etat" data-a="envois" id="etat"></button>';
+    }).join('') + '</div></div><div class="defile" id="liste" role="tabpanel" aria-labelledby="o-' + S.vue + '">' + listeHtml() + '</div><button class="etat" data-a="envois" id="etat"></button>');
 }
 // Un onglet : touché, ou choisi avec les flèches d'un clavier
 function onglet(a, v, t, ici, zone) {
   return '<button role="tab" id="o-' + v + '" aria-controls="' + zone + '" aria-selected="' + ici + '" tabindex="' + (ici ? 0 : -1) + '" data-a="' + a + '" data-v="' + v + '" class="' + (ici ? 'on' : '') + '">' + t + '</button>';
 }
 function choix(a, v, t, ici) { return '<button data-a="' + a + '" data-v="' + e(v) + '" aria-pressed="' + !!ici + '" class="' + (ici ? 'on' : '') + '">' + e(t) + '</button>'; }
+// « Commande client » (30/12/2026, demandé par la maison : la même entrée que dans l'app Ventes). Les commandes commencées et pas encore
+// enregistrées, les clients du jour, puis tous ; debout, la liste occupe l'écran : les derniers bons y sont aussi
+function commencees() { return S.paq.clients.filter(function (c) { return lignesDe(c.id).length; }); }
+function listeCommande(parNom, dit) {
+  var d = duJour(hui()), l = commencees(), h = '';
+  function bloc(titre, x, un) { return x.length ? '<div class="sous"><h2>' + titre + '</h2></div>' + x.map(un).join('') : ''; }
+  h += bloc('Commandes en cours', l, function (c) { return ligne(c, pl(lignesDe(c.id).length, 'produit', 'produits') + ', ' + montant(calculer(bonDe(c.id)).apres) + ' HT'); });
+  if (etroit.matches) { h += bloc('Derniers bons', derniersBons(4), leBonDe); }
+  return h + bloc(dateDe(hui()), d.l.concat(d.plus), function (c) { return ligne(c, ville(c)); }) + bloc('Tous les clients', mesClients().sort(parNom), function (c) { return ligne(c, dit(c)); });
+}
+function derniersBons(n) {
+  var l = [];
+  mesClients().forEach(function (c) { fiche(c.id).bons.forEach(function (b) { l.push([c, b]); }); });
+  return l.sort(function (a, b) { return a[1].le < b[1].le ? 1 : a[1].le > b[1].le ? -1 : 0; }).slice(0, n);
+}
+function leBonDe(x) {
+  return '<button class="cl" data-a="lebon" data-v="' + e(x[1].id) + '"><span><b>' + e(x[0].nom) + '</b><small>' + dmy(x[1].le) + ' · ' + e(x[1].num) + '</small></span><em>' + montant(x[1].apres) + '</em></button>';
+}
 function listeHtml() {
   var l, h, j, d, n, p, x, parNom = function (a, b) { return a.nom.localeCompare(b.nom, 'fr'); };
   function dit(c) { return [ville(c), fiche(c.id).jours.length ? enMots(fiche(c.id).jours) : 'aucun jour'].filter(Boolean).join(' · '); }
@@ -881,6 +902,7 @@ function listeHtml() {
     l = S.paq.clients.filter(function (c) { return trouve(S.q, c.nom + ' ' + c.ville + ' ' + c.code); }).sort(parNom);
     return '<div class="sous"><span role="status">' + pl(l.length, 'client trouvé', 'clients trouvés') + '</span></div>' + l.map(function (c) { return ligne(c, [dit(c), c.rep !== S.rep ? c.rep : ''].filter(Boolean).join(' · ')); }).join('');
   }
+  if (S.mode === 'commande') { return listeCommande(parNom, dit); }
   if (S.vue === 'tous') {
     l = mesClients().sort(parNom);
     x = l.filter(function (c) { return !fiche(c.id).jours.length; });
@@ -924,6 +946,7 @@ function etatReseau() {
 }
 
 function ficheHtml() {
+  if (S.mode === 'commande') { return commandeDe(); }
   if (!S.cid || !parId[S.cid]) {
     var p = promosHtml();
     return p ? '<div class="defile"><div class="corps"><div class="alerte"><h2>À anticiper, ' + dateDe(jourVu()).toLowerCase() + '</h2>' + p + '</div></div></div>' :
@@ -943,6 +966,16 @@ function ficheHtml() {
       '<button class="bt fort" data-a="fin">Terminer la visite</button></div>';
   }
   return h;
+}
+function commandeDe() {
+  var l, c = parId[S.cid];
+  if (!c) {
+    l = derniersBons(15);
+    return l.length ? '<div class="defile" id="corps"><div class="corps"><h2>Derniers bons de commande</h2>' + l.map(leBonDe).join('') + '</div></div>' :
+      '<div class="vide"><h1>Choisissez un client</h1>Sa commande s\'ouvre ici, même sans réseau.</div>';
+  }
+  return '<div class="ft"><button class="retour" data-a="retour" aria-label="Retour à la liste">‹</button><div><h1>' + e(c.nom) + '</h1><p>' + e([ville(c), c.type, c.sit].filter(Boolean).join(' · ')) + '</p></div>' +
+    '<button class="bt fin" data-a="safiche">Sa fiche</button></div>' + commandeHtml();
 }
 function totalHtml(cid) {
   var b = bonDe(cid), t = calculer(b), m = modifie(cid);
@@ -1105,14 +1138,14 @@ function prixHtml(f, c, g) {
   }).join('') || '<p class="rien">Aucune cuvée trouvée.</p>');
 }
 
-// Tout l'écran de l'app Ventes : la commande d'un client et ses bons. Le choix du client est au-dessus (pages/07_Commande_client.py)
+// La commande d'un client et ses bons. Dans l'app Ventes, c'est tout l'écran : le client se choisit au-dessus (pages/07_Commande_client.py)
 function commandeHtml() {
   if (!S.cid || !parId[S.cid]) { return ''; }
-  var f = fiche(S.cid), n = lignesDe(S.cid).length, refus = S.ops.filter(function (o) { return o.refus && o.c === S.cid; }), bons = S.onglet === 'histo';
+  var f = fiche(S.cid), n = lignesDe(S.cid).length, refus = HOTE ? S.ops.filter(function (o) { return o.refus && o.c === S.cid; }) : [], bons = S.onglet === 'histo';
   return '<div class="menu" role="tablist" aria-label="Commandes de ce client">' + onglet('onglet', 'commande', 'Commande' + (n ? ' <span class="nbre">' + n + '</span>' : ''), !bons, 'corps') + onglet('onglet', 'histo', 'Bons' + (f.bons.length ? ' <span class="nbre">' + f.bons.length + '</span>' : ''), bons, 'corps') + '</div>' +
-    '<div class="corps" id="corps" role="tabpanel" aria-labelledby="o-' + (bons ? 'histo' : 'commande') + '">' + refus.map(function (o) {
+    (HOTE ? '<div class="corps" id="corps"' : '<div class="defile" id="corps"') + ' role="tabpanel" aria-labelledby="o-' + (bons ? 'histo' : 'commande') + '">' + (HOTE ? '' : '<div class="corps">') + refus.map(function (o) {
       return '<div class="alerte refus"><div class="pt-l"><div><b>Pas enregistré : ' + e(o.refus) + '</b><p>' + e(decrire(o)) + '</p></div>' + (o.k === 'oterbon' ? '' : '<button class="bt fin" data-a="reprendre" data-v="' + o.id + '">Reprendre</button>') + '<button class="bt fin" data-a="vu" data-v="' + o.id + '">Effacer</button></div></div>';
-    }).join('') + (bons ? f.bons.map(bonLigne).join('') || '<p class="rien">Aucun bon de commande chez ce client.</p>' : ONGLETS.commande(f, f.c)) + '</div>' +
+    }).join('') + (bons ? f.bons.map(bonLigne).join('') || '<p class="rien">Aucun bon de commande chez ce client.</p>' : ONGLETS.commande(f, f.c)) + (HOTE ? '' : '</div>') + '</div>' +
     (bons ? '' : '<div class="visite" id="total">' + totalHtml(S.cid) + '</div>');
 }
 function rendre(garde) {
@@ -1709,10 +1742,14 @@ var ACTIONS = {
   prio: function () { S.prio = !S.prio; rendre(); },
   promos: function () { S.feuille = {type: 'promos'}; feuillePromos(); },
   mode: function (v) {
-    var la = S.mode !== v || !etroit.matches;   // debout, toucher « Visites » depuis une fiche ramène à la liste
+    var la = S.mode !== v || !etroit.matches, x;   // debout, toucher « Visites » depuis une fiche ramène à la liste
+    if (S.mode !== v) { S.q = ''; }
     quitter();
     S.mode = v;
-    if (la && S.laisse) { Object.assign(S, {cid: S.laisse[0], onglet: S.laisse[1]}); }
+    x = S.laisse[v];
+    S.onglet = v === 'commande' ? 'commande' : 'essentiel';
+    // « Commande client » ne revient chez un client que si sa commande est commencée : sinon, on vient en choisir un autre
+    if (la && x && x[0] && (v !== 'commande' || lignesDe(x[0]).length)) { Object.assign(S, {cid: x[0], onglet: x[1]}); }
     rendre('haut');
   },
   menu: function () { S.menu = !S.menu; rendre(); },
@@ -1722,8 +1759,16 @@ var ACTIONS = {
     if (S.feuille) { venuDe = null; fermer(); }
     if (!parId[v]) { toast('Ce client n\'a pas de fiche sur l\'iPad.'); return; }
     if (S.mode === 'ventes') { empiler(); } else { Vt.V.pile = []; }
-    Object.assign(S, {cid: +v, onglet: 'essentiel', qt: '', coul: '', ray: '', f: '', pli: '', tout: false, ranger: false});
+    Object.assign(S, {cid: +v, onglet: S.mode === 'commande' ? 'commande' : 'essentiel', qt: '', coul: '', ray: '', f: '', pli: '', tout: false, ranger: false});
     rendre('haut');
+  },
+  safiche: function () { S.laisse.visites = [S.cid, 'essentiel']; quitter(); Object.assign(S, {mode: 'visites', cid: S.laisse.visites[0], onglet: 'essentiel', q: ''}); rendre('haut'); },
+  lebon: function (v) {
+    var x = derniersBons(15).filter(function (y) { return y[1].id === v; })[0];
+    if (!x) { return; }
+    Object.assign(S, {cid: x[0].id, onglet: 'histo'});
+    rendre('haut');
+    ACTIONS.bon(v);
   },
   retour: function () {
     if (Vt.V.pile.length) { depiler(); return; }
